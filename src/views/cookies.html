@@ -1,7 +1,3 @@
-{% from "govuk/components/radios/macro.njk" import govukRadios %}
-{% from "govuk/components/button/macro.njk" import govukButton %}
-{% from "govuk/components/notification-banner/macro.njk" import govukNotificationBanner %}
-
 {% extends "layouts/main.html" %}
 
 {% set pageName = 'Cookie notice for Check and provide planning and housing data for England' %}
@@ -11,10 +7,7 @@
 
 # Check and provide planning and housing data for England cookies notice
 
-The Check and provide planning and housing data for England service puts cookies onto your computer to collect information about how you use the service. This helps us to:
-
-* update and improve the service based on your needs
-* remember the notifications you’ve seen so that we do not show them to you again
+The Check and provide planning and housing data for England service puts cookies onto your computer to make the service work. We only use essential cookies.
 
 We do not collect any personal information that could be used to identify you. Read our [privacy notice](/privacy-notice/) to see what personal information we do collect.
 
@@ -22,8 +15,40 @@ We do not collect any personal information that could be used to identify you. R
 
 Essential cookies are needed for the service to work. We do not need to ask for permission to use them.
 
+## How cookies are used on the Check and provide planning and housing data for England service
+
+### Signing in and your session (essential)
+
+We use cookies to keep you signed in and to remember your progress through the service.
+
+The Check and provide planning and housing data for England service sets the following cookies:
+
+<table class="govuk-table">
+    <thead class="govuk-table__head">
+      <tr class="govuk-table__row">
+        <th scope="col" class="govuk-table__header">Name</th>
+        <th scope="col" class="govuk-table__header">Purpose</th>
+        <th scope="col" class="govuk-table__header">Expires</th>
+      </tr>
+    </thead>
+    <tbody class="govuk-table__body">
+      <tr class="govuk-table__row">
+        <th scope="row" class="govuk-table__header">connect.sid</th>
+        <td class="govuk-table__cell">Remembers your session and progress through the service</td>
+        <td class="govuk-table__cell">7 days, and cleared when you sign out</td>
+      </tr>
+      <tr class="govuk-table__row">
+        <th scope="row" class="govuk-table__header">submit_access_token</th>
+        <td class="govuk-table__cell">Verifies that you’re signed in</td>
+        <td class="govuk-table__cell">A maximum of 8 hours, or sooner if the token expires, and cleared when you sign out</td>
+      </tr>
+    </tbody>
+</table>
+
 {% endset %}
 
 {% block content %}
-    {{markdownContent | govukMarkdown(headingsStartWith="xl") | safe}}
+
+  {{markdownContent | govukMarkdown(headingsStartWith="xl") | safe}}
+
 {% endblock content %}
