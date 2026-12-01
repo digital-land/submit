@@ -10,3 +10,4 @@ describe('Main layout tests', () => {
     expect(html).not.toContain('googletagmanager.com')
     expect(html).not.toContain('smartlook.com')
   })
+})
