@@ -17,6 +17,7 @@ issue_type,singular_message,plural_message,dataset
 "Mercator out of bounds of England", 1 entry must be within England, {num_entries} entries must be within England,all
 "too large", 1 entry must be below the maximum number needed, {num_entries} entries must be below the maximum number needed,all
 "too small", 1 entry must be above the minimum number needed, {num_entries} entries must be above the minimum number needed,all
+"max less than min","1 entry must have a maximum value equal to, or greater than its minimum value","{num_entries} entries must have a maximum value equal to, or greater than their minimum value",all
 "Unexpected geom type", 1 entry must have valid geometry, {num_entries} entries must have valid geometry,all
 "Unexpected geom type within GeometryCollection", 1 entry must have valid geometry, {num_entries} entries must have valid geometry,all
 "unknown entity - missing reference", 1 row is missing a {column_name}, {num_entries} rows are missing a {column_name},all
