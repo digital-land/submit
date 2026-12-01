@@ -27,8 +27,8 @@ const notFound = (req, next, name) => {
 /**
  * Builds a `router.param` callback that 404s when the segment does not match its schema.
  *
- * @param {keyof typeof OrganisationRouteParams} name
- * @returns {(req, res, next, value: string) => void}
+ * @param {string} name - a key of `OrganisationRouteParams`
+ * @returns {Function} `router.param` callback `(req, res, next, value)`
  */
 export function validateParamFormat (name) {
   const schema = OrganisationRouteParams[name]
