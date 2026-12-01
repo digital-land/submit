@@ -8,5 +8,5 @@ describe('Main layout tests', () => {
     const html = nunjucks.render('layouts/main.html', { cookiesAccepted })
 
     expect(html).not.toContain('googletagmanager.com')
-    expect(hmtl).not.toContain('smartlook.com')
-})
+    expect(html).not.toContain('smartlook.com')
+  })
