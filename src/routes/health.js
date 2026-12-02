@@ -1,17 +1,12 @@
 import express from 'express'
 import config from '../../config/index.js'
-import AWS from 'aws-sdk'
+import { HeadBucketCommand } from '@aws-sdk/client-s3'
 import { createClient } from 'redis'
 import logger from '../utils/logger.js'
 import datasette from '../services/datasette.js'
+import { s3Client } from '../utils/s3Client.js'
 
 const router = express.Router()
-
-AWS.config.update({
-  region: config.aws.region,
-  endpoint: config.aws.endpoint,
-  s3ForcePathStyle: config.aws.s3ForcePathStyle || false
-})
 
 router.get('/', async (req, res) => {
   const dependencies = [
@@ -64,8 +59,7 @@ const getStatus = (dependencies) => {
 }
 
 const checkS3Bucket = async () => {
-  const s3 = new AWS.S3()
-  return await s3.headBucket({ Bucket: config.aws.bucket }).promise()
+  return await s3Client.send(new HeadBucketCommand({ Bucket: config.aws.bucket }))
     .then(() => true)
     .catch(() => false)
 }

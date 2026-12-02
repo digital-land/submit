@@ -39,9 +39,15 @@ setupRoutes(app)
 setupSentry(app)
 setupErrorHandlers(app)
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   logger.info({
     message: `listening on all interfaces (0.0.0.0) on port ${config.port}`,
     type: types.AppLifecycle
   })
+})
+
+// The container runs node as PID 1, which ignores SIGTERM unless it is handled.
+process.once('SIGTERM', () => {
+  logger.info({ message: 'SIGTERM received, shutting down', type: types.AppLifecycle })
+  server.close(() => process.exit(0))
 })
