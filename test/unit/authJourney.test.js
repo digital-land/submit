@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createAuthRouter } from '../../src/routes/auth.js'
 import { createRequireUser, createOptionalUser, requireSameOrigin } from '../../src/middleware/auth.middleware.js'
 import { currentUser, identityFromClaims, tokenFingerprint } from '../../src/services/userIdentity.js'
-import { InvalidAccessTokenError, IdentityProviderUnavailableError } from '../../src/services/oidc.js'
+import { InvalidAccessTokenError, IdentityProviderUnavailableError, InteractionRequiredError } from '../../src/services/oidc.js'
 
 let agent
 let transaction
@@ -21,6 +21,9 @@ let claims
 let store
 let app
 let providerError
+vi.mock('../../src/utils/orgIdToName.js', () => ({
+  orgIdToName: id => id === 'local-authority:NET' ? 'Newcastle City Council' : id
+}))
 afterEach(() => vi.unstubAllEnvs())
 beforeEach(() => {
   claims = { sub: 'person-1', iss: 'https://sso.service.security.gov.uk', email: 'person@council.gov.uk', email_verified: true }
@@ -37,6 +40,7 @@ beforeEach(() => {
     async finish (url, pending) {
       if (providerError) throw providerError
       if (url.searchParams.get('state') !== pending.state) throw new Error('Invalid state')
+      if (url.searchParams.get('error') === 'login_required' && pending.silent) throw new InteractionRequiredError()
       return { user: identityFromClaims(claims), accessToken: 'test-access-token' }
     },
     async validate () {
@@ -60,7 +64,7 @@ beforeEach(() => {
     res.json({ id: req.sessionID })
   })
   app.use('/auth', createAuthRouter({ oidc }))
-  app.get('/', createOptionalUser(oidc), (req, res) => res.json({ signedIn: res.locals.signedIn, email: res.locals.signedInEmail }))
+  app.get('/', createOptionalUser(oidc), (req, res) => res.json({ signedIn: res.locals.signedIn, email: res.locals.signedInEmail, logoutCsrf: res.locals.logoutCsrf }))
   app.use(['/check', '/submit', '/api'], createRequireUser(oidc), requireSameOrigin('https://submit.example'))
   app.get('/check/dataset', (req, res) => res.json({ id: req.sessionID, user: req.session.user, requestUser: currentUser(), wizard: req.session['hmpo-wizard-check-wizard'], unrelated: req.session.unrelated }))
   app.post('/check/upload', (req, res) => res.sendStatus(204))
@@ -88,9 +92,36 @@ it.each(['/check/form', '/check/file', '/submit/file'])('preserves verified JWT 
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
+it('shows a verified existing IA identity before continuing the selected journey', async () => {
+  const seed = await agent.get('/seed')
+  await agent.get('/check/dataset')
+  expect((await agent.get('/auth')).headers.location).toContain('sso.service.security.gov.uk')
+  expect((await agent.get('/auth/callback?code=code&state=state')).headers.location).toBe('/auth')
+  const intro = await agent.get('/auth')
+  expect(intro.body).toMatchObject({ organisationName: 'Test Council', signedInEmail: claims.email, continueUrl: '/check/dataset' })
+  const result = await agent.get(intro.body.continueUrl)
+  expect(result.status).toBe(200)
+  expect(result.body.id).not.toBe(seed.body.id)
+  expect(result.body.requestUser.email).toBe(claims.email)
+  expect(result.body.wizard).toEqual({ lpa: 'Test Council', dataset: 'tree' })
+  expect((await agent.get('/auth/callback?code=code&state=state')).status).toBe(400)
+})
+
+it.each([InteractionRequiredError, IdentityProviderUnavailableError])('offers normal sign-in after a silent check needs interaction or is unavailable: %s', async ErrorType => {
+  await agent.get('/auth')
+  providerError = new ErrorType()
+  expect((await agent.get('/auth/callback?error=login_required&state=state')).headers.location).toBe('/auth')
+  const intro = await agent.get('/auth')
+  expect(intro.status).toBe(200)
+  expect(intro.body.continueUrl).toBe('/auth/login')
+  expect(intro.body.signedInEmail).toBeUndefined()
+})
+
 it('introduces authentication with the organisation and resumes after rotating the session', async () => {
   const seed = await agent.get('/seed')
   expect((await agent.get('/check/dataset')).headers.location).toBe('/auth')
+  await agent.get('/auth')
+  await agent.get('/auth/callback?error=login_required&state=state')
   const intro = await agent.get('/auth')
   expect(intro.body.organisationName).toBe('Test Council')
   expect((await agent.get('/auth/login')).headers.location).toContain('sso.service.security.gov.uk')
@@ -106,6 +137,55 @@ it('introduces authentication with the organisation and resumes after rotating t
   expect(JSON.stringify(sessions)).not.toContain('person@council.gov.uk')
   expect(JSON.stringify(sessions)).not.toContain('test-access-token')
   expect((await agent.get('/auth/callback?code=code&state=state')).status).toBe(400)
+})
+
+it.each(['/', '/organisations/local-authority:ABC?dataset=tree', '/guidance'])('returns to %s after signing in from the header', async returnTo => {
+  // A header sign-in must replace any destination left by a previous journey.
+  await agent.get('/check/dataset')
+  await agent.get('/auth').query({ returnTo })
+  await agent.get('/auth/callback?error=login_required&state=state')
+  const intro = await agent.get('/auth')
+  expect(intro.body.options.lastPage).toBe(returnTo)
+  await agent.get('/auth/login')
+  expect((await agent.get('/auth/callback?code=code&state=state')).headers.location).toBe(returnTo)
+})
+
+it.each([
+  { returnTo: '/organisations/local-authority:NET', orgId: 'local-authority:NET' },
+  { returnTo: '/organisations/local-authority%3ANET/tree/overview', orgId: 'local-authority:NET' },
+  { returnTo: '/check/link?orgId=local-authority%3ANET' }
+])('shows the organisation supplied by the journey: %j', async query => {
+  await agent.get('/auth').query(query)
+  await agent.get('/auth/callback?error=login_required&state=state')
+  const intro = await agent.get('/auth')
+  expect(intro.body.organisationName).toBe('Newcastle City Council')
+})
+
+it('preserves dashboard organisation context through silent sign-in and clears it for a new generic sign-in', async () => {
+  await agent.get('/auth').query({ returnTo: '/organisations/local-authority:NET', orgId: 'local-authority:NET' })
+  await agent.get('/auth/callback?code=code&state=state')
+  expect((await agent.get('/auth')).body.organisationName).toBe('Newcastle City Council')
+  expect((await agent.get('/auth').query({ returnTo: '/' })).body.organisationName).toBe('your organisation')
+})
+
+it.each([
+  { orgId: 'unknown' },
+  { orgId: ['local-authority:NET', 'unknown'] }
+])('does not display an unrecognised or malformed organisation ID: %j', async ({ orgId }) => {
+  await agent.get('/auth').query({ returnTo: '/', orgId })
+  await agent.get('/auth/callback?code=code&state=state')
+  expect((await agent.get('/auth')).body.organisationName).toBe('your organisation')
+})
+
+it.each([
+  { returnTo: 'https://evil.org' },
+  { returnTo: '//evil.org' },
+  { returnTo: '/auth/logout' },
+  { returnTo: ['/guidance', '//evil.org'] }
+])('rejects an unsafe header sign-in destination %j', async ({ returnTo }) => {
+  await agent.get('/auth').query({ returnTo })
+  await agent.get('/auth/login')
+  expect((await agent.get('/auth/callback?code=code&state=state')).headers.location).toBe('/check/dataset')
 })
 
 it('revalidates on every request and clears rejected tokens without replaying writes', async () => {
@@ -221,9 +301,11 @@ it('blocks unauthenticated and cross-site writes, and destroys the session on lo
   expect((await agent.post('/check/upload').set('Origin', 'https://evil.example')).status).toBe(403)
   expect((await agent.post('/check/upload')).status).toBe(403)
   expect((await agent.post('/check/upload').set('Origin', 'https://submit.example')).status).toBe(204)
-  const logout = await agent.get('/auth/logout')
+  const logout = await agent.get('/')
+  expect(logout.body.logoutCsrf).toMatch(/^[a-f0-9]{64}$/)
+  expect((await agent.get('/')).body.logoutCsrf).toBe(logout.body.logoutCsrf)
   expect((await agent.post('/auth/logout').type('form').send({ csrfToken: 'wrong' })).status).toBe(403)
-  const signedOut = await agent.post('/auth/logout').type('form').send({ csrfToken: logout.body.csrfToken })
+  const signedOut = await agent.post('/auth/logout').type('form').send({ csrfToken: logout.body.logoutCsrf })
   expect(signedOut.status).toBe(302)
   expect(signedOut.headers.location).toBe('https://sso.service.security.gov.uk/sign-out')
   expect(signedOut.headers['set-cookie'].join(';')).toContain('submit_access_token=;')
@@ -233,9 +315,9 @@ it('blocks unauthenticated and cross-site writes, and destroys the session on lo
 it('clears the local session even when provider logout discovery fails', async () => {
   await agent.get('/auth/login')
   await agent.get('/auth/callback?code=code&state=state')
-  const logout = await agent.get('/auth/logout')
+  const logout = await agent.get('/')
   providerError = new IdentityProviderUnavailableError()
-  const response = await agent.post('/auth/logout').type('form').send({ csrfToken: logout.body.csrfToken })
+  const response = await agent.post('/auth/logout').type('form').send({ csrfToken: logout.body.logoutCsrf })
   expect(response.status).toBe(503)
   expect(response.body).toEqual({ template: 'auth/logout.html', unavailable: true })
   expect(response.headers['set-cookie'].join(';')).toContain('submit_access_token=;')
@@ -247,7 +329,7 @@ it('keeps public pages accessible and shows an existing verified sign-in', async
   await agent.get('/auth/login')
   await agent.get('/auth/callback?code=code&state=state')
   const response = await agent.get('/')
-  expect(response.body).toEqual({ signedIn: true, email: claims.email })
+  expect(response.body).toEqual({ signedIn: true, email: claims.email, logoutCsrf: expect.any(String) })
   expect(response.headers['cache-control']).toBe('no-store')
 })
 
@@ -297,5 +379,7 @@ it.each([
 ])('provides a safe Back link for referrer %s', async (referer, expected) => {
   vi.stubEnv('INTERNAL_ACCESS_CALLBACK_URL', 'https://submit.example/auth/callback')
   await agent.get('/check/dataset').set('Referer', referer)
+  await agent.get('/auth')
+  await agent.get('/auth/callback?error=login_required&state=state')
   expect((await agent.get('/auth')).body.options.lastPage).toBe(expected)
 })
