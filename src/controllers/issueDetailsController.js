@@ -9,6 +9,7 @@ import { withAssociatedEntityDiagram } from '../utils/associatedEntityDiagrams.j
 import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 import { fetchOne } from '../middleware/middleware.builders.js'
+import { escapeHtml } from '../utils/html.js'
 
 const validateParams = validateQueryParams({
   schema: v.object({
@@ -35,9 +36,9 @@ export const prepareTask = (req, res, next) => {
     return next(new MiddlewareError(`No isssue of type '${issueTypeSlug}' for field ${field}`, 404))
   }
 
-  let message = issueTypeSlug // fallback
+  let message = escapeHtml(issueTypeSlug) // fallback
   if (issueTypeSlug === 'missing column') {
-    message = results.missingColumnTaskMessage(`<span class="column-name">${task.field}</span>`)
+    message = results.missingColumnTaskMessage(`<span class="column-name">${escapeHtml(task.field)}</span>`)
   } else {
     try {
       message = performanceDbApi.getTaskMessage({

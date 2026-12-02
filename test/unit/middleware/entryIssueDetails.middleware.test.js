@@ -102,12 +102,12 @@ describe('entryIssueDetails.middleware.test.js', () => {
         fields: [
           {
             key: { text: 'Endpoint URL' },
-            value: { html: '<a href=\'https://example.com\'>https://example.com</a>' },
+            value: { html: '<a href="https://example.com">https://example.com</a>' },
             classes: ''
           },
           {
             key: { text: 'Row' },
-            value: { html: '2' },
+            value: { text: '2' },
             classes: ''
           },
           {

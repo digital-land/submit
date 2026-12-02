@@ -4,6 +4,7 @@ import { MiddlewareError } from '../utils/errors.js'
 import { fetchMany, fetchOne, FetchOptions, onlyIf, renderTemplate } from './middleware.builders.js'
 import { scopeTaskResource } from './taskResource.middleware.js'
 import { entryIssueGroups, issueErrorMessageHtml } from '../utils/utils.js'
+import { externalLink } from '../utils/html.js'
 
 export const IssueDetailsQueryParams = v.object({
   lpa: v.string(),
@@ -97,7 +98,7 @@ export const prepareEntry = (req, res, next) => {
           text: 'Endpoint URL'
         },
         value: {
-          html: `<a href='${resources[0].endpoint_url}'>${resources[0].endpoint_url}</a>`
+          html: externalLink(resources[0].endpoint_url)
         },
         classes: ''
       },
@@ -106,7 +107,7 @@ export const prepareEntry = (req, res, next) => {
           text: 'Row'
         },
         value: {
-          html: issue.line_number.toString()
+          text: issue.line_number.toString()
         },
         classes: ''
       },
@@ -115,7 +116,7 @@ export const prepareEntry = (req, res, next) => {
           text: issue.field
         },
         value: {
-          html: issueErrorMessageHtml(errorMessage, issue)
+          html: issueErrorMessageHtml(errorMessage, issue.value)
         },
         classes: 'dl-summary-card-list__row--error govuk-form-group--error'
       }
