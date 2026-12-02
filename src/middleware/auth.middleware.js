@@ -1,6 +1,7 @@
 import { ACCESS_TOKEN_COOKIE, authenticationDisabled, safeReturnPath, tokenCookieOptions, tokenFingerprint, userContext } from '../services/userIdentity.js'
 import { createOidc, InvalidAccessTokenError } from '../services/oidc.js'
 import config from '../../config/index.js'
+import { randomBytes } from 'node:crypto'
 
 export function createRequireUser (oidc = createOidc()) {
   return (req, res, next) => authenticate(req, res, next, oidc).catch(next)
@@ -59,6 +60,8 @@ async function authenticate (req, res, next, oidc, required = true) {
   }
   res.locals.signedIn = true
   res.locals.signedInEmail = user.email
+  req.session.logoutCsrf ||= randomBytes(32).toString('hex')
+  res.locals.logoutCsrf = req.session.logoutCsrf
   return userContext.run({ user }, next)
 }
 

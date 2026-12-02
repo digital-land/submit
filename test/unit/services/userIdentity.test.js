@@ -24,10 +24,13 @@ describe('verified user identity', () => {
     expect(() => userContext.run({ user: identityFromClaims(claims, 0) }, currentUser)).toThrow()
     expect(() => userContext.run({}, currentUser)).toThrow()
   })
-  it.each(['https://evil.org', '//evil.org', '/\\evil.org', '/auth/login', '/check/../auth/login', '/check/%0d%0aLocation:evil'])('rejects unsafe return paths %s', path => {
+  it.each(['https://evil.org', '//evil.org', '/\\evil.org', '/auth/login', '/check/../auth/login', '/check/%0d%0aLocation:evil', '/api/status/123', '/health', '/organisations/../auth/logout'])('rejects unsafe return paths %s', path => {
     expect(safeReturnPath(path)).toBe('/check/dataset')
   })
   it('preserves local journey paths and queries', () => {
     expect(safeReturnPath('/check/link?orgId=local-authority:ABC')).toBe('/check/link?orgId=local-authority:ABC')
+  })
+  it.each(['/', '/organisations/local-authority:ABC?dataset=tree', '/guidance', '/community', '/extract', '/roadmap', '/accessibility', '/privacy-notice', '/cookies'])('preserves public page return paths %s', path => {
+    expect(safeReturnPath(path)).toBe(path)
   })
 })

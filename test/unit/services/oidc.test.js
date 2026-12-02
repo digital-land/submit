@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { exportJWK, SignJWT } from 'jose'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createOidc } from '../../../src/services/oidc.js'
+import { createOidc, InteractionRequiredError, InvalidAccessTokenError } from '../../../src/services/oidc.js'
 
 const issuer = 'https://identity.example'
 const callbackUrl = 'https://submit.example/auth/callback'
@@ -47,6 +47,20 @@ async function begin () {
   return new URL(start.url)
 }
 const callback = () => new URL(`${callbackUrl}?code=code&state=${pending.state}`)
+
+it('requests silent sign-in only when asked', async () => {
+  expect(new URL((await oidc.start({ silent: true })).url).searchParams.get('prompt')).toBe('none')
+  expect(new URL((await oidc.start()).url).searchParams.has('prompt')).toBe(false)
+})
+
+it.each(['login_required', 'interaction_required', 'consent_required', 'account_selection_required'])('handles %s only for a valid silent transaction', async error => {
+  await begin()
+  const response = new URL(`${callbackUrl}?error=${error}&state=${pending.state}`)
+  await expect(oidc.finish(response, { ...pending, silent: true })).rejects.toBeInstanceOf(InteractionRequiredError)
+  await expect(oidc.finish(response, pending)).rejects.toBeInstanceOf(InvalidAccessTokenError)
+  response.searchParams.set('state', 'wrong')
+  await expect(oidc.finish(response, { ...pending, silent: true })).rejects.toBeInstanceOf(InvalidAccessTokenError)
+})
 
 it('uses the discovered logout endpoint without tokens or a return URL', async () => {
   expect(await oidc.logoutUrl()).toBe(issuer + '/sign-out?client_id=client')
