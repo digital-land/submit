@@ -1238,7 +1238,7 @@ describe('getErrorSummaryItems', () => {
     const errorSummary = req.errorSummary
     expect(errorSummary.items).toEqual([
       {
-        html: 'issue'
+        text: 'issue'
       }
     ])
 

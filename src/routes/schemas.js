@@ -94,7 +94,8 @@ export const dataRangeParams = v.object({
 export const errorSummaryParams = v.strictObject({
   heading: v.optional(v.string()),
   items: v.array(v.strictObject({
-    html: v.string(),
+    html: v.optional(v.string()),
+    text: v.optional(v.string()),
     href: v.optional(v.string())
   }))
 })
@@ -110,6 +111,7 @@ export const tableParams = v.strictObject({
         })),
         value: v.nullish(v.string()),
         html: v.optional(v.string()),
+        referenceText: v.optional(v.string()),
         classes: v.optional(v.string())
       })
     )
@@ -343,7 +345,7 @@ export const OrgIssueDetails = v.strictObject({
     title: NonEmptyString,
     fields: v.array(v.strictObject({
       key: v.strictObject({ text: NonEmptyString }),
-      value: v.strictObject({ html: v.string(), originalValue: v.optional(v.string()) }),
+      value: v.strictObject({ html: v.optional(v.string()), text: v.optional(v.string()), originalValue: v.optional(v.string()) }),
       classes: v.string()
     })),
     geometries: v.optional(MapGeometries)
