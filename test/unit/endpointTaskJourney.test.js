@@ -157,11 +157,11 @@ describe('endpoint task journey', () => {
   })
 
   it('does not link a non-http(s) endpoint URL on the entry page', async () => {
-    const endpointA = sources.find(source => source.endpoint === 'a')
+    const endpointA = sources.find(source => source.endpoint === EA)
     const originalUrl = endpointA.endpoint_url
     endpointA.endpoint_url = 'javascript:alert(1)'
     try {
-      const response = await request(app()).get(`${root}/endpoint/a/resource/ra/missing%20value/reference/entry`)
+      const response = await request(app()).get(`${root}/endpoint/${EA}/resource/${RA}/missing%20value/reference/entry`)
       expect(response.status, response.text).toBe(200)
       const document = new JSDOM(response.text).window.document
       expect(document.querySelector('a[href^="javascript:"]')).toBeNull()
