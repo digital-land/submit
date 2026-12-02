@@ -15,6 +15,7 @@ import { isFeatureEnabled } from '../utils/features.js'
 import { getNavigationLinks } from './getNavigationLinks.js'
 import { aOrAn } from './aOrAn.js'
 import { jsonScript } from './jsonScript.js'
+import { httpUrlOrNull } from '../utils/html.js'
 /** maps dataset status (as returned by `fetchLpaOverview` middleware to a
  * CSS class used by the govuk-tag component
  */
@@ -57,6 +58,8 @@ const addFilters = (nunjucksEnv) => {
   nunjucksEnv.addFilter('isFeatureEnabled', isFeatureEnabled)
   nunjucksEnv.addFilter('getNavigationLinks', getNavigationLinks)
   nunjucksEnv.addFilter('jsonScript', jsonScript)
+  // Returns the value only if it is an absolute http(s) URL, otherwise null. Use before putting data in an href.
+  nunjucksEnv.addFilter('httpUrl', httpUrlOrNull)
 }
 
 export default addFilters
