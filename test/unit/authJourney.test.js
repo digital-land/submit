@@ -21,6 +21,8 @@ let claims
 let store
 let app
 let providerError
+let finishCalls
+let duringFinish
 vi.mock('../../src/utils/orgIdToName.js', () => ({
   orgIdToName: id => id === 'local-authority:NET' ? 'Newcastle City Council' : id
 }))
@@ -28,6 +30,8 @@ afterEach(() => vi.unstubAllEnvs())
 beforeEach(() => {
   claims = { sub: 'person-1', iss: 'https://sso.service.security.gov.uk', email: 'person@council.gov.uk', email_verified: true }
   providerError = undefined
+  finishCalls = 0
+  duringFinish = undefined
   const oidc = {
     async logoutUrl () {
       if (providerError) throw providerError
@@ -38,6 +42,8 @@ beforeEach(() => {
       return { transaction, url: 'https://sso.service.security.gov.uk/oauth2/authorization' }
     },
     async finish (url, pending) {
+      finishCalls++
+      await duringFinish?.()
       if (providerError) throw providerError
       if (url.searchParams.get('state') !== pending.state) throw new Error('Invalid state')
       if (url.searchParams.get('error') === 'login_required' && pending.silent) throw new InteractionRequiredError()
@@ -292,6 +298,29 @@ it.each(['state', 'expired', 'email'])('rejects an invalid %s and does not authe
   const result = await agent.get(`/auth/callback?code=code&state=${mode === 'state' ? 'wrong' : 'state'}`)
   expect(result.status).toBe(400)
   expect((await agent.get('/check/dataset')).status).toBe(302)
+})
+
+it('keeps a pending sign-in when a callback without its state arrives first', async () => {
+  await agent.get('/auth/login')
+  for (const query of ['?code=other&state=other', '?code=other', '']) {
+    expect((await agent.get(`/auth/callback${query}`)).status).toBe(400)
+  }
+  expect(finishCalls).toBe(0)
+
+  expect((await agent.get('/auth/callback?code=code&state=state')).status).toBe(302)
+  expect((await agent.get('/check/dataset')).status).toBe(200)
+})
+
+it('rejects a duplicate callback that arrives during the token exchange', async () => {
+  await agent.get('/auth/login')
+  let duplicate
+  duringFinish = async () => {
+    duringFinish = undefined
+    duplicate = await agent.get('/auth/callback?code=code&state=state')
+  }
+  expect((await agent.get('/auth/callback?code=code&state=state')).status).toBe(302)
+  expect(duplicate.status).toBe(400)
+  expect(finishCalls).toBe(1)
 })
 
 it('blocks unauthenticated and cross-site writes, and destroys the session on logout', async () => {

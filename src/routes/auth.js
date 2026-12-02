@@ -52,6 +52,12 @@ export function createAuthRouter ({ oidc = createOidc() } = {}) {
   }))
   router.get('/callback', wrap(async (req, res) => {
     const transaction = req.session.oidc
+    // Only the provider's redirect for this sign-in, identified by its state, may consume it.
+    if (!transaction || req.query.state !== transaction.state) {
+      logger.warn('Internal Access callback ignored: no matching sign-in in progress')
+      return res.status(400).render('auth/error.html', { unavailable: false })
+    }
+    // Claim it before the token exchange starts, so it can only be used once.
     delete req.session.oidc
     await save(req.session)
     try {
