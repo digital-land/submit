@@ -16,11 +16,14 @@ vi.mock('../../src/utils/redisLoader.js', () => ({
 }))
 
 const root = '/organisations/local-authority%3ATST/tree'
-const scoped = `${root}/endpoint/a/resource/ra/missing%20value/name`
+// endpoint and resource ids are sha256 hex digests
+const [EA, EB, EH] = ['a', 'b', 'c'].map(c => c.repeat(64))
+const [RA, RB, RC] = ['1', '2', '3'].map(c => c.repeat(64))
+const scoped = `${root}/endpoint/${EA}/resource/${RA}/missing%20value/name`
 const sources = [
-  { endpoint: 'b', resource: 'rb', endpoint_url: 'https://example.com/b.csv', endpoint_entry_date: '2026-03-01', status: 200 },
-  { endpoint: 'a', resource: 'ra', endpoint_url: 'https://example.com/a.csv', endpoint_entry_date: '2026-01-01', status: 200 },
-  { endpoint: 'healthy', resource: 'rc', endpoint_url: 'https://example.com/healthy.csv', endpoint_entry_date: '2026-02-01', status: 200 }
+  { endpoint: EB, resource: RB, endpoint_url: 'https://example.com/b.csv', endpoint_entry_date: '2026-03-01', status: 200 },
+  { endpoint: EA, resource: RA, endpoint_url: 'https://example.com/a.csv', endpoint_entry_date: '2026-01-01', status: 200 },
+  { endpoint: EH, resource: RC, endpoint_url: 'https://example.com/healthy.csv', endpoint_entry_date: '2026-02-01', status: 200 }
 ]
 
 function app () {
@@ -39,7 +42,7 @@ beforeEach(() => {
     formattedData: {
       tasks: sources.slice(0, 2).map(source => ({
         organisation: 'local-authority:TST',
-        'entry-date': source.endpoint === 'a' ? '2026-10-07' : '2026-10-01',
+        'entry-date': source.endpoint === EA ? '2026-10-07' : '2026-10-01',
         dataset: 'tree',
         endpoint: source.endpoint,
         resource: source.resource,
@@ -60,17 +63,17 @@ beforeEach(() => {
       rows = sources
     } else if (sql.includes('FROM fact_resource fr JOIN fact')) {
       // The same entity exists in both endpoints, with different supplied values.
-      const label = params.resource === 'ra' ? 'Endpoint A' : 'Endpoint B'
+      const label = params.resource === RA ? 'Endpoint A' : 'Endpoint B'
       rows = Array.from({ length: config.tablePageLength + 1 }, (_, i) => i + 1).flatMap(i => [
         { entity: i, entry_number: i, field: 'reference', value: `${label} reference ${i}` },
         { entity: i, entry_number: i, field: 'name', value: 'Processed name' },
         { entity: i, entry_number: i, field: 'description', value: `${label} description ${i}` },
-        { entity: i, entry_number: i, field: 'point', value: params.resource === 'ra' ? 'POINT (-1 52)' : 'POINT (-2 53)' }
+        { entity: i, entry_number: i, field: 'point', value: params.resource === RA ? 'POINT (-1 52)' : 'POINT (-2 53)' }
       ])
     } else if (sql.includes('FROM issue') && sql.includes('resource = :resource')) {
       rows = Array.from({ length: config.tablePageLength + 1 }, (_, i) => ({ entity: i + 1, entry_number: i + 1, field: 'name', issue_type: 'missing value', message: 'Enter a name', value: '' }))
     } else if (sql.includes('FROM dataset_resource') || sql.includes('SELECT entry_count FROM dataset_resource')) {
-      rows = [{ resource: 'ra', entry_count: 2 }]
+      rows = [{ resource: RA, entry_count: 2 }]
     } else if (sql.includes('count(*) AS count') || sql.includes('COUNT(*) as count')) {
       rows = [{ count: 2 }]
     } else if (sql.includes('from issue i')) {
@@ -89,7 +92,7 @@ describe('endpoint task journey', () => {
     const document = new JSDOM(response.text).window.document
     const lists = document.querySelectorAll('.govuk-task-list')
     expect(lists).toHaveLength(2)
-    expect(lists[0].querySelector('a').getAttribute('href')).toContain('/endpoint/b/resource/rb/')
+    expect(lists[0].querySelector('a').getAttribute('href')).toContain(`/endpoint/${EB}/resource/${RB}/`)
     expect(lists[1].querySelector('a').getAttribute('href')).toBe(scoped)
     expect(response.text).not.toContain('healthy.csv')
     const endpointHeadings = [...document.querySelectorAll('h2[id^="endpoint-heading-"]')]
@@ -141,7 +144,7 @@ describe('endpoint task journey', () => {
   })
 
   it('retains endpoint context when redirecting to an entry-level issue', async () => {
-    const url = `${root}/endpoint/a/resource/ra/missing%20value/reference`
+    const url = `${root}/endpoint/${EA}/resource/${RA}/missing%20value/reference`
     const agent = request(app())
     const redirect = await agent.get(url)
     expect(redirect.status).toBe(302)
@@ -170,8 +173,8 @@ describe('endpoint task journey', () => {
 
   it('returns 404 for an unknown endpoint, mismatched resource or superseded resource', async () => {
     const agent = request(app())
-    expect((await agent.get(scoped.replace('/endpoint/a/', '/endpoint/unknown/'))).status).toBe(404)
-    expect((await agent.get(scoped.replace('/resource/ra/', '/resource/rb/'))).status).toBe(404)
-    expect((await agent.get(scoped.replace('/resource/ra/', '/resource/old/'))).status).toBe(404)
+    expect((await agent.get(scoped.replace(`/endpoint/${EA}/`, `/endpoint/${'f'.repeat(64)}/`))).status).toBe(404)
+    expect((await agent.get(scoped.replace(`/resource/${RA}/`, `/resource/${RB}/`))).status).toBe(404)
+    expect((await agent.get(scoped.replace(`/resource/${RA}/`, `/resource/${'9'.repeat(64)}/`))).status).toBe(404)
   })
 })

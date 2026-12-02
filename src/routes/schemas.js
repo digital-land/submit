@@ -19,12 +19,34 @@ export const EmptyParams = v.object({})
 export const ErrorPageParams = v.object({
   err: v.instance(MiddlewareError),
   env: v.string(),
+  showErrorDetails: v.optional(v.boolean()),
   supportEmail: v.pipe(v.string(), v.email()),
   uptime: v.optional(v.string()),
   downtime: v.optional(v.string())
 })
 
 export const NonEmptyString = v.pipe(v.string(), v.nonEmpty())
+
+const Sha256Hex = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/))
+
+/**
+ * Accepted shape of each `/organisations` path segment, checked on the decoded value by the
+ * `router.param` callbacks in [routeParams.middleware.js](../middleware/routeParams.middleware.js).
+ *
+ * - `lpa`: organisation id, e.g. `local-authority:BIR`, `national-park-authority:Q72617988`
+ * - `dataset`: dataset slug, e.g. `article-4-direction-area`
+ * - `endpoint`, `resourceId`: sha256 hex digests
+ * - `issue_type`: issue type name, which can contain spaces, e.g. `missing value`, `invalid URI`
+ * - `issue_field`: field name with its case kept, e.g. `SiteplanURL`, `GeoX,GeoY`
+ */
+export const OrganisationRouteParams = Object.freeze({
+  lpa: v.pipe(v.string(), v.regex(/^[a-z-]+:[A-Za-z0-9-]+$/)),
+  dataset: v.pipe(v.string(), v.regex(/^[a-z0-9-]+$/)),
+  endpoint: Sha256Hex,
+  resourceId: Sha256Hex,
+  issue_type: v.pipe(v.string(), v.regex(/^[A-Za-z0-9 _-]+$/)),
+  issue_field: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_,-]+$/))
+})
 
 export const Base = v.object({
   // serviceName: NonEmptyString,
