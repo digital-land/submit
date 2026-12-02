@@ -102,7 +102,8 @@ export const ConfigSchema = v.object({
   features: v.optional(v.record(
     NonEmptyString, v.object({
       enabled: v.boolean()
-    })))
+    }))),
+  showErrorDetails: v.optional(v.boolean())
 })
 
 const readConfig = (config) => {

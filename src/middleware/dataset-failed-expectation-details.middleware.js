@@ -95,7 +95,7 @@ const prepareTemplateParams = (req, res, next) => {
       fields: Object.entries(entityAugmented).map(([k, v]) => {
         return {
           key: { text: k },
-          value: { html: `${v}` },
+          value: { text: `${v}` },
           classes: ''
         }
       })

@@ -65,7 +65,7 @@
             text: "Endpoint URL"
           },
           value: {
-            html: '<code>' + errorData.endpoint_url + '</code>'
+            html: '<code>' + (errorData.endpoint_url | escape) + '</code>'
           }
         },
         {

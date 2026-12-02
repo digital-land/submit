@@ -2,6 +2,7 @@ import config from '../../config/index.js'
 
 const context = {
   env: process.env.NODE_ENV || process.env.ENVIRONMENT || 'local',
+  showErrorDetails: config.showErrorDetails === true,
   supportEmail: config.contact.issues.email
 }
 

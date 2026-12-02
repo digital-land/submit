@@ -22,7 +22,7 @@ import {
 import { onlyIf, renderTemplate } from './middleware.builders.js'
 import { scopeTaskResource, issueMatchesEntry } from './taskResource.middleware.js'
 import * as v from 'valibot'
-import nunjucks from 'nunjucks'
+import { escapeHtml } from '../utils/html.js'
 
 export const IssueDetailsQueryParams = v.object({
   lpa: v.string(),
@@ -60,20 +60,20 @@ const validateIssueDetailsQueryParams = validateQueryParams({
 /**
  * Returns a data in a format used by the `govukSummaryList` component.
  *
- * @param {*} text
- * @param {*} html
+ * @param {*} text field name (key)
+ * @param {*} value field value as text; it is escaped for the `html` slot and kept unescaped in `originalValue`
  * @param {*} classes
  * @returns {SummaryItem}
  */
-export const getIssueField = (text, html, classes) => {
+export const getIssueField = (text, value, classes) => {
   classes = classes || ''
   return {
     key: {
       text
     },
     value: {
-      html: html ? html.toString() : '',
-      originalValue: html != null ? html.toString() : undefined
+      html: value ? escapeHtml(value) : '',
+      originalValue: value != null ? value.toString() : undefined
     },
     classes
   }
@@ -119,16 +119,15 @@ export function prepareEntity (req, res, next) {
     const field = specFields.get(issue.field)
     if (field) {
       const message = issue.message || issue.issue_type
-      const value = issue.value === undefined ? field.value.html : nunjucks.lib.escape(String(issue.value ?? ''))
-      field.value.html = issueErrorMessageHtml(message, null) + value
+      const valueHtml = issue.value === undefined ? field.value.html : escapeHtml(issue.value)
+      field.value.html = issueErrorMessageHtml(message) + valueHtml
       field.classes += 'dl-summary-card-list__row--error govuk-form-group--error'
     } else {
       const errorMessage = issue.message || issueType
       // TODO: pull the html out of here and into the template
-      const valueHtml = issueErrorMessageHtml(errorMessage, nunjucks.lib.escape(String(issue.value ?? '')))
       const classes = 'dl-summary-card-list__row--error govuk-form-group--error'
-      const newField = getIssueField(issue.field, valueHtml, classes)
-      newField.value.originalValue = issue.value
+      const newField = getIssueField(issue.field, issue.value, classes)
+      newField.value.html = issueErrorMessageHtml(errorMessage, issue.value)
       specFields.set(issue.field, newField)
     }
   })
@@ -141,7 +140,7 @@ export function prepareEntity (req, res, next) {
       geometries.push({
         type: key,
         geo: val.value.originalValue,
-        reference: reference?.value?.html
+        reference: reference?.value?.originalValue
       })
     }
   }

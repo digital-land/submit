@@ -971,22 +971,8 @@ export const setDefaultParams = (req, res, next) => {
 }
 
 export const getSetBaseSubPath = (additionalParts = []) => (req, res, next) => {
-  if (req.params.endpoint && req.params.resourceId) {
-    req.baseSubpath = taskPath(req.params) + additionalParts.map(part => `/${encodeURIComponent(part)}`).join('')
-    return next()
-  }
-  const params = [
-    req.params.lpa,
-    req.params.dataset,
-    req.params.issue_type,
-    req.params.issue_field,
-    ...additionalParts.map(encodeURIComponent)
-  ]
-
-  req.baseSubpath = params.reduce(
-    (path, param) => (param ? `${path}/${param}` : path),
-    '/organisations'
-  )
+  // taskPath URL-encodes every segment, so the result is safe to use in links
+  req.baseSubpath = taskPath(req.params) + additionalParts.map(part => `/${encodeURIComponent(part)}`).join('')
   next()
 }
 
@@ -1031,7 +1017,7 @@ export function getErrorSummaryItems (req, res, next) {
 
   const errorHeading = ''
   const issueItems = [{
-    html: performanceDbApi.getTaskMessage({ issue_type: issueType, num_issues: totalIssues, rowCount: totalRecordCount, field: issueField, dataset }, true)
+    text: performanceDbApi.getTaskMessage({ issue_type: issueType, num_issues: totalIssues, rowCount: totalRecordCount, field: issueField, dataset }, true)
   }]
 
   req.errorSummary = {

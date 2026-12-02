@@ -302,7 +302,7 @@ export class Map {
             const textContent = document.createElement('p')
             textContent.classList.add('govuk-body-s', 'govuk-!-margin-top-0', 'govuk-!-margin-bottom-0')
             textContent.style.color = '#1d70b8' // GOV.UK blue colour
-            textContent.innerHTML = `This ${startCase(feature.properties.dataset).toLowerCase() || ''} is from an alternative source`
+            textContent.textContent = `This ${startCase(feature.properties.dataset).toLowerCase() || ''} is from an alternative source`
 
             insetAlternate.appendChild(textContent)
             list.appendChild(insetAlternate)
@@ -314,7 +314,7 @@ export class Map {
           // feature text content
           const textContent = document.createElement('p')
           textContent.classList.add('govuk-body-s', 'govuk-!-margin-top-0', 'govuk-!-margin-bottom-0')
-          textContent.innerHTML = referencePopup(feature.properties)
+          textContent.appendChild(referencePopup(feature.properties))
 
           inset.appendChild(textContent)
           list.appendChild(inset)
@@ -406,17 +406,28 @@ const preventScroll = (scrollableChildElements = []) => {
 /**
  * Contents of a popup element shows when user clicks on a geometry (point or polygon).
  *
+ * Values come from feature properties (published data), so they are added as text nodes,
+ * never parsed as HTML.
+ *
  * @param {Object} options
  * @param {string} [options.dataset] dataset
- * @param {string} [options.reference] reference, can be a HTML string
+ * @param {string} [options.reference] reference (plain text)
  * @param {string} [options.name] name
- * @returns {string}
+ * @returns {DocumentFragment}
  */
-function referencePopup ({ dataset, reference, name }) {
-  return `
-      ${capitalize(startCase(dataset)) || ''}<br/>
-      <strong>Ref:</strong> ${reference || ''}<br/>
-      ${name ?? ''}`.trim()
+export function referencePopup ({ dataset, reference, name }) {
+  const fragment = document.createDocumentFragment()
+  const text = (value) => document.createTextNode(value == null ? '' : String(value))
+
+  fragment.appendChild(text(capitalize(startCase(dataset)) || ''))
+  fragment.appendChild(document.createElement('br'))
+  const label = document.createElement('strong')
+  label.textContent = 'Ref:'
+  fragment.appendChild(label)
+  fragment.appendChild(text(` ${reference || ''}`))
+  fragment.appendChild(document.createElement('br'))
+  fragment.appendChild(text(name ?? ''))
+  return fragment
 }
 
 /**

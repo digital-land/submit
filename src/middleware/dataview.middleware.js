@@ -29,6 +29,7 @@ import { fetchMany, FetchOptions, onlyIf, renderTemplate } from './middleware.bu
 import { isFeatureEnabled } from '../utils/features.js'
 import * as v from 'valibot'
 import { splitByLeading } from '../utils/table.js'
+import { externalLink, httpUrlOrNull } from '../utils/html.js'
 
 export const dataviewQueryParams = v.object({
   lpa: v.string(),
@@ -65,8 +66,8 @@ export const constructTableParams = (req, res, next) => {
       let html
 
       const urlRegex = /^https?:\/\/[^\s]+$/
-      if (urlRegex.test(entity[field])) {
-        html = `<a href='${entity[field]}' target='_blank' rel='noopener noreferrer' aria-label='${entity[field]} (opens in new tab)'>${entity[field]}</a>`
+      if (urlRegex.test(entity[field]) && httpUrlOrNull(entity[field])) {
+        html = externalLink(entity[field], { newTab: true })
         value = undefined
       }
 
