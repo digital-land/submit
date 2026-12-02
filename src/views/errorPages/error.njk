@@ -42,18 +42,18 @@
     </div>
   </div>
 
-  {% if env !== 'production' and err.statusCode !== 404 %}
+  {% if showErrorDetails and err.statusCode !== 404 %}
     <div class="govuk-grid-row">
       
       <details class="govuk-body">
         <summary>Error details</summary>
         <pre class="govuk-body-s" style="overflow-x: scroll; max-width: 100%; line-height: 1.5;">
-          {{ err.stack | safe }}
+          {{ err.stack }}
         </pre>
         {% if err.cause %}
         <p><strong>Cause:</strong></p>
         <pre class="govuk-body-s" style="overflow-x: scroll; max-width: 100%; line-height: 1.5;">
-          {{ err.cause.stack | safe }}
+          {{ err.cause.stack }}
         </pre>
         {% endif %}
       </details>

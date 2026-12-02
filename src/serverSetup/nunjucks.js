@@ -63,6 +63,7 @@ export function setupNunjucks (opts) {
     mainWebsiteUrl: config.mainWebsiteUrl,
     govukRebrand: true,
     env: config.environment,
+    showErrorDetails: config.showErrorDetails === true,
     ...config.templateContent
   }
 
