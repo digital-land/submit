@@ -1,5 +1,5 @@
 import { getkeys, getContext } from './debuggingFilters.js'
-import xGovFilters from '@x-govuk/govuk-prototype-filters'
+import { govukMarkdown, govukDateTime } from './govukFilters.js'
 import validationMessageLookup from './validationMessageLookup.js'
 import toErrorList from './toErrorList.js'
 import prettifyColumnName from './prettifyColumnName.js'
@@ -32,8 +32,6 @@ export function statusToTagClass (status) {
   console.assert(status in statusToTagClassMapping, `statusToTagClass: unknown status ${status}`)
   return statusToTagClassMapping[status]
 }
-
-const { govukMarkdown, govukDateTime } = xGovFilters
 
 const addFilters = (nunjucksEnv) => {
   // Wrapper function for datasetSlugToReadableName filter to allow working with async loading of the mapping data

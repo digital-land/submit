@@ -3,6 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import UploadFileController from '../../src/controllers/uploadFileController.js'
 
 import config from '../../config/index.js'
+import { Upload } from '@aws-sdk/lib-storage'
+import { s3Client } from '../../src/utils/s3Client.js'
+
+vi.mock('@aws-sdk/lib-storage', () => ({ Upload: vi.fn() }))
+
+// Some tests below replace this static method with a mock
+const uploadFileToS3 = UploadFileController.uploadFileToS3
 
 describe('UploadFileController', () => {
   let uploadFileController
@@ -19,21 +26,6 @@ describe('UploadFileController', () => {
         unlink: vi.fn()
       },
       createReadStream: vi.fn()
-    }
-  })
-
-  vi.mock('aws-sdk', async () => {
-    return {
-      default: {
-        S3: vi.fn().mockReturnValue({
-          upload: vi.fn().mockReturnValue({
-            promise: vi.fn()
-          })
-        }),
-        config: {
-          update: vi.fn()
-        }
-      }
     }
   })
 
@@ -177,6 +169,28 @@ describe('UploadFileController', () => {
       await uploadFileController.post(req, res, next)
 
       expect(req.body.request_id).toEqual('1234')
+    })
+  })
+
+  describe('uploadFileToS3', () => {
+    const mockUpload = (done) => Upload.mockImplementation(function () { return { done } })
+
+    it('uploads to the configured bucket and returns the generated key', async () => {
+      mockUpload(vi.fn().mockResolvedValue({}))
+
+      const key = await uploadFileToS3({ path: 'aHashedFileName' })
+
+      expect(key).toMatch(/^[0-9a-f-]{36}$/)
+      expect(Upload).toHaveBeenCalledWith({
+        client: s3Client,
+        params: expect.objectContaining({ Bucket: config.aws.bucket, Key: key })
+      })
+    })
+
+    it('rethrows upload errors', async () => {
+      mockUpload(vi.fn().mockRejectedValue(new Error('S3 is down')))
+
+      await expect(uploadFileToS3({ path: 'aHashedFileName' })).rejects.toThrow('S3 is down')
     })
   })
 
