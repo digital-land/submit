@@ -125,7 +125,7 @@ Below is a list of dependencies needed to develop, run and deploy the applicatio
     nvm use
     ```
     CI and deployment builds read `.nvmrc`. Standalone Docker and Compose
-    builds default to Node.js 24.22.1.
+    builds default to Node.js 24.22.3.
     When upgrading Node.js, keep `.nvmrc`, the defaults in `dockerfile` and
     both frontend Compose files, and the `package.json` engine requirement
     aligned, then regenerate `package-lock.json` with npm.

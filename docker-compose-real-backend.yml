@@ -4,7 +4,7 @@ services:
     build:
       context: .
       args:
-        NODE_VERSION: ${NODE_VERSION:-24.22.1}
+        NODE_VERSION: ${NODE_VERSION:-24.22.3}
     environment:
       NODE_ENV: ci
       AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:-}
@@ -24,7 +24,7 @@ services:
       - "8085:5000"
 
   oidc:
-    image: node:${NODE_VERSION:-24.22.1}-trixie-slim
+    image: node:${NODE_VERSION:-24.22.3}-trixie-slim
     command: node /test/mock-oidc.js
     environment:
       MOCK_INTERNAL_ACCESS_PORT: 9457

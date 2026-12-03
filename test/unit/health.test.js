@@ -1,9 +1,9 @@
 import { checkS3Bucket, checkRequestApi, checkDatasette, getStatus } from '../../src/routes/health.js'
-import AWS from 'aws-sdk'
+import { s3Client } from '../../src/utils/s3Client.js'
 import { describe, test, expect, vi } from 'vitest'
 import datasette from '../../src/services/datasette.js'
 
-vi.mock('aws-sdk')
+vi.mock('../../src/utils/s3Client.js', () => ({ s3Client: { send: vi.fn() } }))
 vi.mock('redis')
 vi.mock('../../src/services/datasette.js', () => ({
   default: {
@@ -13,25 +13,13 @@ vi.mock('../../src/services/datasette.js', () => ({
 
 describe('Health checks', () => {
   test('checkS3Bucket returns true when bucket is reachable', async () => {
-    AWS.S3.mockImplementation(function () {
-      return {
-        headBucket: vi.fn().mockReturnValue({
-          promise: vi.fn().mockResolvedValue({})
-        })
-      }
-    })
+    s3Client.send.mockResolvedValue({})
     const result = await checkS3Bucket()
     expect(result).toBe(true)
   })
 
   test('checkS3Bucket returns false when bucket is not reachable', async () => {
-    AWS.S3.mockImplementation(function () {
-      return {
-        headBucket: vi.fn().mockReturnValue({
-          promise: vi.fn().mockRejectedValue(new Error())
-        })
-      }
-    })
+    s3Client.send.mockRejectedValue(new Error())
     const result = await checkS3Bucket()
     expect(result).toBe(false)
   })

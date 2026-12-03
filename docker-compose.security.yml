@@ -9,7 +9,7 @@ services:
       context: .
       dockerfile: dockerfile
       args:
-        NODE_VERSION: ${NODE_VERSION:-24.22.1}
+        NODE_VERSION: ${NODE_VERSION:-24.22.3}
     
     environment:
       - NODE_ENV=ci
@@ -49,7 +49,7 @@ services:
       - ./docker/planning-api-stub:/home/wiremock:ro
 
   oidc:
-    image: node:${NODE_VERSION:-24.22.1}-trixie-slim
+    image: node:${NODE_VERSION:-24.22.3}-trixie-slim
     command: node /test/mock-oidc.js
     environment:
       MOCK_INTERNAL_ACCESS_PORT: 9458

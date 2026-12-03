@@ -4,8 +4,7 @@ import { runGenericPageTests } from '../../generic-page.js'
 import { stripWhitespace } from '../../../utils/stripWhiteSpace.js'
 import { setupNunjucks } from '../../../../src/serverSetup/nunjucks.js'
 
-import xGovFilters from '@x-govuk/govuk-prototype-filters'
-const { govukDateTime } = xGovFilters
+import { govukDateTime } from '../../../../src/filters/govukFilters.js'
 
 describe('Dataset Overview Page', () => {
   const params = {

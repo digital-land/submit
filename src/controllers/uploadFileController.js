@@ -2,7 +2,7 @@
 
 import UploadController from './uploadController.js'
 
-import AWS from 'aws-sdk'
+import { Upload } from '@aws-sdk/lib-storage'
 import { v4 as uuidv4 } from 'uuid'
 import multer from 'multer'
 import { promises as fs, createReadStream } from 'fs'
@@ -11,22 +11,7 @@ import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 import { postFileRequest } from '../services/asyncRequestApi.js'
 import { allowedFileTypes } from '../utils/utils.js'
-
-const awsConfig = {
-  region: config.aws.region,
-  endpoint: config.aws.endpoint,
-  s3ForcePathStyle: config.aws.s3ForcePathStyle || false
-}
-
-// Prevent local uploads from querying EC2 metadata for credentials.
-if (config.aws.endpoint) {
-  awsConfig.credentials = {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || 'local',
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || 'local'
-  }
-}
-
-AWS.config.update(awsConfig)
+import { s3Client } from '../utils/s3Client.js'
 
 const upload = multer({ dest: 'uploads/' })
 
@@ -99,7 +84,6 @@ class UploadFileController extends UploadController {
     This function should upload a file to s3, saving the file with a UUID as the filename. then return the UUID
   */
   static async uploadFileToS3 (datafile, signedURL) {
-    const s3 = new AWS.S3()
     const fileStream = createReadStream(datafile.path)
     const uuid = uuidv4()
 
@@ -110,7 +94,7 @@ class UploadFileController extends UploadController {
     }
 
     try {
-      await s3.upload(params).promise()
+      await new Upload({ client: s3Client, params }).done()
       return uuid
     } catch (error) {
       logger.warn({ message: 'Error uploading file to S3', type: types.External })
