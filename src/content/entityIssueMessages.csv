@@ -49,4 +49,4 @@ issue_type,singular_message,plural_message,dataset
 "far-past-date", 1 entry must be within the last 200 years, {num_entries} entries must be within the last 200 years,all
 "far-future-date", 1 entry must be in the near future, {num_entries} entries must be in the near future,all
 "missing reference", 1 row is missing a {column_name}, {num_entries} rows are missing a {column_name},all
-"max less than min","1 entry must have maximum net dwellings equal to, or greater than its minimum net dwellings","{num_entries} entries must have maximum net dwellings equal to, or greater than their minimum net dwellings",brownfield-land
+"max less than min","1 entry must have a maximum net dwellings value equal to, or greater than its minimum net dwellings","{num_entries} must have a maximum net dwellings value equal to, or greater than their minimum net dwellings",brownfield-land
