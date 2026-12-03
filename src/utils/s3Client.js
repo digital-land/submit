@@ -3,7 +3,8 @@ import config from '../../config/index.js'
 
 const clientConfig = {
   region: config.aws.region,
-  forcePathStyle: config.aws.s3ForcePathStyle || false
+  forcePathStyle: config.aws.s3ForcePathStyle || false,
+  requestHandler: { socketTimeout: 120_000 }
 }
 
 if (config.aws.endpoint) {
