@@ -1,8 +1,17 @@
 import express from 'express'
 import OrganisationsController from '../controllers/OrganisationsController.js'
 import { validateOrg } from '../middleware/common.middleware.js'
+import { validateDatasetParam, validateParamFormat } from '../middleware/routeParams.middleware.js'
 
 const router = express.Router()
+
+// Path segments are checked before any handler runs; malformed values get a 404.
+router.param('lpa', validateParamFormat('lpa'))
+router.param('dataset', validateDatasetParam)
+router.param('endpoint', validateParamFormat('endpoint'))
+router.param('resourceId', validateParamFormat('resourceId'))
+router.param('issue_type', validateParamFormat('issue_type'))
+router.param('issue_field', validateParamFormat('issue_field'))
 
 router.use('/:lpa', validateOrg)
 

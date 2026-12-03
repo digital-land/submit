@@ -2,6 +2,7 @@
  * Performance DB API service
  */
 import datasette from './datasette.js'
+import { escapeHtml } from '../utils/html.js'
 import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 
@@ -290,7 +291,9 @@ export default {
     field,
     ...rest
   }, entityLevel = false) {
-    const defaultMessage = `${numIssues} issue of type ${issueType}`
+    // In 'html' format the result is rendered as markup, so interpolated values are escaped.
+    const isHtml = rest.format === 'html'
+    const defaultMessage = `${numIssues} issue of type ${isHtml ? escapeHtml(issueType) : issueType}`
     let messageInfo = messages.get(issueType)
     if (!messageInfo) {
       logger.warn({
@@ -327,7 +330,7 @@ export default {
 
     if (!message) return defaultMessage
 
-    const fieldText = rest.format === 'html' ? `<span class="column-name">${field}</span>` : field
+    const fieldText = isHtml ? `<span class="column-name">${escapeHtml(field)}</span>` : field
     return message.replace('{num_issues}', numIssues).replace('{num_entries}', numIssues).replace('{column_name}', fieldText)
   },
 

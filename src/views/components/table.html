@@ -71,10 +71,10 @@
                             <td class="govuk-table__cell app-wrap {{columnData.classes}}">
                                 {% set cellText = columnData.html | safe if columnData.html else columnData.value %}
                                 {% if columnData.error %}
-                                    {% set errorText = columnData.error.message | escape if params.columnNameProcessing == 'none' else columnData.error.message | prettifyColumnName %}
+                                    {% set errorText = columnData.error.message | escape if params.columnNameProcessing == 'none' else columnData.error.message | prettifyColumnName | escape %}
                                     {{ govukInsetText({
                                         classes: "app-inset-text---error",
-                                        html: '<p class="app-inset-text__value">'+cellText | striptags +'</p> <p class="app-inset-text__error">'+ errorText +'</p>'
+                                        html: '<p class="app-inset-text__value">'+ (cellText | striptags | escape) +'</p> <p class="app-inset-text__error">'+ errorText +'</p>'
                                     }) }}
                                 {% elseif cellText %}
                                     {{ cellText }}

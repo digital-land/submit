@@ -56,7 +56,8 @@ describe(`issueDetails.html(seed: ${seed})`, () => {
         expect(issueItemElements.length).toBe(params.errorSummary.items.length)
 
         issueItemElements.forEach((element, index) => {
-          expect(element.textContent).toContain(params.errorSummary.items[index].html)
+          const item = params.errorSummary.items[index]
+          expect(element.textContent).toContain(item.html ?? item.text ?? '')
         })
       } else {
         console.log('Error summary list not found')
@@ -74,7 +75,9 @@ describe(`issueDetails.html(seed: ${seed})`, () => {
     expect(entryFields.length).toBe(params.entry.fields.length)
 
     entryFields.forEach((element, index) => {
-      expect(element.innerHTML).toContain(params.entry.fields[index].value.html)
+      const { html, text } = params.entry.fields[index].value
+      if (html !== undefined) expect(element.innerHTML).toContain(html)
+      else expect(element.querySelector('.govuk-summary-list__value').textContent).toContain(text ?? '')
     })
   })
 

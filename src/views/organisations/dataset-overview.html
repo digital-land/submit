@@ -11,7 +11,7 @@
 {% endmacro %}
 
 {% macro endpointUrlWithError(organisation, dataset, endpoint) %}
-  <a style="{{ urlStyle}}" href="{{ endpoint.endpoint_url }}">{{ endpoint.endpoint_url }}</a>
+  {% if endpoint.endpoint_url | httpUrl %}<a style="{{ urlStyle}}" href="{{ endpoint.endpoint_url }}">{{ endpoint.endpoint_url }}</a>{% else %}{{ endpoint.endpoint_url }}{% endif %}
 
   <p class="govuk-error-message">
    {{ endpointErrorMessage(endpoint) }}
@@ -130,7 +130,7 @@
       }) %}
     {% else %}
       {% set endpointUrlHtml %}
-        <a style="{{ urlStyle }}" href="{{ endpoint.endpoint_url }}">{{ endpoint.endpoint_url }}</a>
+        {% if endpoint.endpoint_url | httpUrl %}<a style="{{ urlStyle }}" href="{{ endpoint.endpoint_url }}">{{ endpoint.endpoint_url }}</a>{% else %}{{ endpoint.endpoint_url }}{% endif %}
       {% endset %}
       {% set _ = endpointRows.push({
         key: { text: "Endpoint URL" },
@@ -146,7 +146,7 @@
       }) %}
     {% else %}
       {% set documentationUrlHtml %}
-        <a style="{{ urlStyle }}" href="{{ endpoint.documentation_url }}">{{ endpoint.documentation_url }}</a>
+        {% if endpoint.documentation_url | httpUrl %}<a style="{{ urlStyle }}" href="{{ endpoint.documentation_url }}">{{ endpoint.documentation_url }}</a>{% else %}{{ endpoint.documentation_url }}{% endif %}
       {% endset %}
       {% set _ = endpointRows.push({
         key: { text: "Webpage URL" },

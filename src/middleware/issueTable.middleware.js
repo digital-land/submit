@@ -79,7 +79,9 @@ export const prepareTableParams = (req, res, next) => {
       const isGeometry = field === 'point' || field === 'geometry'
       if (field === 'reference') {
         return [field, {
-          html: `<a href='${baseSubpath}/entity/${index + 1}'>${nunjucks.lib.escape(String(value ?? ''))}</a>`,
+          html: `<a href="${nunjucks.lib.escape(`${baseSubpath}/entity/${index + 1}`)}">${nunjucks.lib.escape(String(value ?? ''))}</a>`,
+          // plain-text reference for the map data (the link above is for the table only)
+          referenceText: value == null ? undefined : String(value),
           error: errorMessage
             ? {
                 message: errorMessage
@@ -123,10 +125,10 @@ function geometryProps (rows) {
   const geometries = []
   for (const { columns } of rows) {
     if ('point' in columns && columns.point.value) {
-      geometries.push({ geo: columns.point.value, reference: columns.reference?.html, type: 'point' })
+      geometries.push({ geo: columns.point.value, reference: columns.reference?.referenceText, type: 'point' })
     }
     if ('geometry' in columns && columns.geometry.value) {
-      geometries.push({ geo: columns.geometry.value, reference: columns.reference?.html, type: 'geometry' })
+      geometries.push({ geo: columns.geometry.value, reference: columns.reference?.referenceText, type: 'geometry' })
     }
   }
   return geometries
