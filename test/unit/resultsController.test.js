@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import platformApi from '../../src/services/platformApi.js'
 import ResultsController, {
+  checkForErroredResponse,
   fetchDatasetTypology,
   fetchResponseDetails,
   fieldToColumnMapping,
@@ -51,6 +52,55 @@ const mockNext = vi.fn()
 describe('Middleware Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  describe('checkForErroredResponse', () => {
+    const requestWithError = error => ({
+      session: {},
+      locals: { requestData: { response: { error }, getParams: () => ({}) } }
+    })
+
+    it.each([
+      { contentType: 'text/html; charset=UTF-8' },
+      { exceptionType: 'UnsafeUrlError' },
+      { exceptionType: 'UnsafeResourceError' },
+      { exceptionType: 'ResponseTooLargeError' },
+      { exceptionType: 'ResponseTooSlowError' },
+      { exceptionType: 'SSLError' },
+      { exceptionType: 'SSLCertVerificationError' },
+      { errCode: '403' },
+      { errCode: 403 },
+      { errCode: '404' },
+      { errCode: 404 },
+      { errCode: '200', plugin: 'arcgis' },
+      { errCode: 200, plugin: 'arcgis' }
+    ])('preserves actionable processing errors with HTTP 422: %j', async detail => {
+      const error = { ...detail, errMsg: 'The selected file must be a CSV, GeoJSON, GML or GeoPackage file' }
+      await checkForErroredResponse(requestWithError(error), {}, mockNext)
+
+      expect(mockNext).toHaveBeenCalledWith(expect.objectContaining({
+        statusCode: 422,
+        message: error.errMsg,
+        template: 'check/error-redirect.html',
+        errorDetail: error
+      }))
+    })
+
+    it.each([
+      {},
+      { errMsg: 'Unexpected processing failure' },
+      { errMsg: 'Service unavailable', errCode: '503' },
+      { errMsg: 'Service unavailable', errCode: '503', contentType: 'text/html' },
+      { errMsg: 'Service unavailable', errType: 'User Error' }
+    ])('keeps unknown and service failures as HTTP 500: %j', async error => {
+      await checkForErroredResponse(requestWithError(error), {}, mockNext)
+      expect(mockNext).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500 }))
+    })
+
+    it('continues when processing has no error', async () => {
+      await checkForErroredResponse(requestWithError(undefined), {}, mockNext)
+      expect(mockNext).toHaveBeenCalledWith()
+    })
   })
 
   describe('getRequestDataMiddleware', () => {

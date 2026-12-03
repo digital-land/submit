@@ -16,6 +16,8 @@ is the same; only the ending differs.
 
 Check and Submit require Internal Access sign-in with a verified `gov.uk` email
 address. Dashboards and guidance remain public.
+The sign-in page shows the verified email when an existing sign-in is available,
+or instructions for signing in otherwise.
 
 ## Authentication setup
 

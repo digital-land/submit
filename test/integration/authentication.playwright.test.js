@@ -10,8 +10,9 @@ for (const width of [1440, 375]) {
     const previousUrl = page.url()
     await page.goto(checkUrl, { referer: previousUrl })
     await expect(page).toHaveURL(/\/auth$/)
-    await expect(page.getByRole('heading', { name: 'Confirm your email address' })).toBeVisible()
-    await expect(page.getByText(/you need to confirm your gov.uk email address/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Sign in to check and provide your planning data' })).toBeVisible()
+    await expect(page.getByText('Enter your work email address ending gov.uk.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Enter a code to authenticate your email address.', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByRole('link', { name: 'Back', exact: true }).click()
     await expect(page).toHaveURL(previousUrl)
@@ -28,7 +29,6 @@ for (const width of [1440, 375]) {
       await page.goto(path)
       await expect(page.locator('header .app-header__account')).toHaveText('test@council.gov.uk (Sign out)')
     }
-    await page.getByRole('link', { name: 'Sign out', exact: true }).click()
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(page).toHaveURL('http://127.0.0.1:9456/sign-out?client_id=test-client')
     expect((await page.context().cookies()).find(cookie => cookie.name === 'submit_access_token')).toBeUndefined()
@@ -37,6 +37,39 @@ for (const width of [1440, 375]) {
     expect(errors).toEqual([])
   })
 }
+
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`existing Internal Access session (JavaScript: ${javaScriptEnabled})`, () => {
+    test.use({ javaScriptEnabled })
+    test('shows the verified email and continues without another sign-in', async ({ page }) => {
+      await page.request.get('/auth/login')
+      await page.context().clearCookies({ name: /^(connect\.sid|submit_access_token)$/ })
+      const checkUrl = '/check/link?dataset=article-4-direction-area&orgName=Newcastle%20City%20Council&orgId=local-authority%3ANET'
+      await page.goto(checkUrl)
+      await expect(page).toHaveURL(/\/auth$/)
+      await expect(page.getByRole('heading', { name: 'You are already signed into Internal Access' })).toBeVisible()
+      await expect(page.getByText('We use Internal Access to verify your identity.')).toBeVisible()
+      await expect(page.getByText('You are signed in as test@council.gov.uk. You can start using this service immediately.')).toBeVisible()
+      await expect(page.getByRole('link', { name: 'test@council.gov.uk', exact: true })).toHaveAttribute('href', 'mailto:test@council.gov.uk')
+      await expect(page.getByRole('button', { name: 'sign out of Internal Access' })).toBeVisible()
+      await expect(page.getByText('Enter your work email address ending gov.uk.', { exact: true })).toHaveCount(0)
+      expect((await page.context().cookies()).find(cookie => cookie.name === 'submit_access_token')).toMatchObject({ httpOnly: true, sameSite: 'Lax' })
+      await expect(page.locator('header .app-header__account')).toHaveText('test@council.gov.uk (Sign out)')
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(page).toHaveURL(/\/check\/upload-method$/)
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await expect(page).toHaveURL('http://127.0.0.1:9456/sign-out?client_id=test-client')
+    })
+  })
+}
+
+test('uses the dashboard organisation when signing in from its header', async ({ page }) => {
+  await page.goto('/organisations/local-authority:NET')
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('You need to sign in to check and provide data on behalf of Newcastle City Council.')).toBeVisible()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page).toHaveURL(/\/organisations\/local-authority:NET$/)
+})
 
 test('rejects direct unauthenticated writes and polling', async ({ request }) => {
   const expired = await request.post('/check/url', { form: { url: 'https://example.org' } })

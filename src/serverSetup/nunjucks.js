@@ -5,6 +5,7 @@ import logger from '../utils/logger.js'
 import * as customRenderer from '../utils/custom-renderer.js'
 import * as schemas from '../routes/schemas.js'
 import * as v from 'valibot'
+import { safeReturnPath } from '../services/userIdentity.js'
 
 /**
  * We wanto to override nunjucks.render() with a function that
@@ -53,6 +54,9 @@ export function setupNunjucks (opts) {
     app.use((req, res, next) => {
       const sanitizedPath = req.path.replace(/[<>'"]/g, '')
       nunjucksEnv.addGlobal('currentPath', sanitizedPath)
+      if (!/^\/auth(?:\/|$)/.test(req.path)) {
+        res.locals.signInReturnTo = safeReturnPath(req.originalUrl)
+      }
       next()
     })
   }
@@ -63,6 +67,7 @@ export function setupNunjucks (opts) {
     mainWebsiteUrl: config.mainWebsiteUrl,
     govukRebrand: true,
     env: config.environment,
+    showErrorDetails: config.showErrorDetails === true,
     ...config.templateContent
   }
 

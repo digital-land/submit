@@ -9,7 +9,9 @@
       </a>
     </div>
     {% if signedIn %}
-      <p class="app-header__account">{{ signedInEmail }} (<a class="govuk-link govuk-link--inverse" href="/auth/logout">Sign out</a>)</p>
+      <form class="app-header__account" method="post" action="/auth/logout">{{ signedInEmail }} (<input type="hidden" name="csrfToken" value="{{ logoutCsrf }}"><button class="govuk-link govuk-link--inverse app-link-button" type="submit">Sign out</button>)</form>
+    {% else %}
+      <p class="app-header__account"><a class="govuk-link govuk-link--inverse" href="/auth{% if signInReturnTo %}?returnTo={{ signInReturnTo | urlencode }}{% if organisation.organisation %}&amp;orgId={{ organisation.organisation | urlencode }}{% endif %}{% endif %}">Sign in</a></p>
     {% endif %}
   </div>
 </header>

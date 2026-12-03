@@ -39,13 +39,23 @@ createServer(async (req, res) => {
     }
     return json({ sub: 'test-user', email: 'test@council.gov.uk', email_verified: true })
   }
-  if (url.pathname === '/sign-out') return json({ signedOut: true })
+  if (url.pathname === '/sign-out') {
+    res.setHeader('Set-Cookie', 'mock_ia_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0')
+    return json({ signedOut: true })
+  }
   if (url.pathname === '/authorize') {
     let redirect
     try { redirect = new URL(url.searchParams.get('redirect_uri')) } catch {
       return json({ error: 'invalid_redirect_uri' }, 400)
     }
     if (!['localhost', '127.0.0.1'].includes(redirect.hostname) || redirect.pathname !== '/auth/callback') return json({ error: 'invalid_redirect_uri' }, 400)
+    if (url.searchParams.get('prompt') === 'none' && !req.headers.cookie?.split('; ').includes('mock_ia_session=signed-in')) {
+      redirect.searchParams.set('error', 'login_required')
+      redirect.searchParams.set('state', url.searchParams.get('state'))
+      res.writeHead(302, { Location: redirect.href })
+      return res.end()
+    }
+    res.setHeader('Set-Cookie', `mock_ia_session=signed-in; Path=/; HttpOnly; SameSite=Lax; Max-Age=${tokenLifetime}`)
     const code = randomUUID()
     for (const [key, value] of codes) if (value.expiresAt < Date.now()) codes.delete(key)
     codes.set(code, { params: url.searchParams, expiresAt: Date.now() + 60000 })

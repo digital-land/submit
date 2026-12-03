@@ -34,6 +34,6 @@ export function safeReturnPath (value) {
   const fallback = '/check/dataset'
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\\s]|%0[ad]/i.test(value)) return fallback
   const url = new URL(value, 'https://submit.invalid')
-  if (!/^\/(check|submit)(\/|$)/.test(url.pathname)) return fallback
+  if (url.pathname !== '/' && !/^\/(check|submit|organisations|guidance|community|extract|roadmap|accessibility|privacy-notice|cookies)(\/|$)/.test(url.pathname)) return fallback
   return url.pathname + url.search
 }

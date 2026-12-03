@@ -1,4 +1,5 @@
 import { getDataSubjectMap } from './datasetSubjectLoader.js'
+import { escapeHtml } from './html.js'
 
 export const severityLevels = {
   notice: 'notice',
@@ -172,5 +173,12 @@ export const getDeadlineHistory = (deadline) => {
   }
 }
 
-export const issueErrorMessageHtml = (errorMessage, issue) =>
-  `${issue && issue.value ? issue.value : (issue && issue.length ? issue : '')}<p class="govuk-error-message">${errorMessage}</p>`
+/**
+ * HTML for a field value followed by its error message. Both are escaped.
+ *
+ * @param {*} errorMessage
+ * @param {*} [value] the value as text (not HTML)
+ * @returns {string} HTML
+ */
+export const issueErrorMessageHtml = (errorMessage, value) =>
+  `${escapeHtml(value ?? '')}<p class="govuk-error-message">${escapeHtml(errorMessage)}</p>`

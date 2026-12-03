@@ -9,6 +9,10 @@ export class IdentityProviderUnavailableError extends Error {
   constructor () { super('Sign-in is currently unavailable'); this.name = 'IdentityProviderUnavailableError' }
 }
 
+export class InteractionRequiredError extends Error {
+  constructor () { super('Interactive sign-in required'); this.name = 'InteractionRequiredError' }
+}
+
 export function createOidc (env = process.env) {
   let configuration
   const issuer = env.INTERNAL_ACCESS_ISSUER || 'https://sso.service.security.gov.uk'
@@ -46,12 +50,13 @@ export function createOidc (env = process.env) {
     async logoutUrl () {
       return client.buildEndSessionUrl(await getConfiguration()).href
     },
-    async start () {
+    async start ({ silent = false } = {}) {
       const config = await getConfiguration()
       const transaction = { state: client.randomState(), nonce: client.randomNonce(), verifier: client.randomPKCECodeVerifier(), expiresAt: Date.now() + 10 * 60 * 1000 }
       const url = client.buildAuthorizationUrl(config, {
         redirect_uri: callbackUrl,
         scope: 'openid email profile',
+        ...(silent ? { prompt: 'none' } : {}),
         state: transaction.state,
         nonce: transaction.nonce,
         code_challenge: await client.calculatePKCECodeChallenge(transaction.verifier),
@@ -71,6 +76,10 @@ export function createOidc (env = process.env) {
           idTokenExpected: true
         })
       } catch (error) {
+        if (transaction.silent && error.code === 'OAUTH_AUTHORIZATION_RESPONSE_ERROR' &&
+            ['login_required', 'interaction_required', 'consent_required', 'account_selection_required'].includes(error.error)) {
+          throw new InteractionRequiredError()
+        }
         const status = (error.response || error.cause)?.status
         if (!error.code || status >= 500 || status === 429 || ['OAUTH_TIMEOUT', 'OAUTH_ABORT'].includes(error.code)) throw new IdentityProviderUnavailableError()
         throw new InvalidAccessTokenError()

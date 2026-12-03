@@ -10,6 +10,20 @@
   column-gap: govuk-spacing(4);
 }
 
+.app-link-button {
+  color: govuk-functional-colour(link);
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+
+  &.govuk-link--inverse:not(:focus) {
+    color: govuk-functional-colour(inverse-text);
+  }
+}
+
 .app-header__account {
   @include govuk-font(19);
   margin: 0 0 0 auto;

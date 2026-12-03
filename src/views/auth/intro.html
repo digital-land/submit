@@ -1,15 +1,24 @@
 {% extends "layouts/main.html" %}
 {% from "govuk/components/button/macro.njk" import govukButton %}
-{% set pageName = "Confirm your email address" %}
+{% set pageName = "You are already signed into Internal Access" if signedInEmail else "Sign in to check and provide your planning data" %}
 {% block content %}
 <div class="govuk-grid-row">
-  <div class="govuk-grid-column-full">
-    <h1 class="govuk-heading-xl">Confirm your email address</h1>
-    <p class="govuk-body-l govuk-!-margin-bottom-9">
-      To check and provide your data on behalf of {{ organisationName }},<br class="govuk-!-display-none-print">
-      you need to confirm your gov.uk email address
-    </p>
-    {{ govukButton({ text: "Continue", href: "/auth/login" }) }}
+  <div class="govuk-grid-column-two-thirds">
+    <h1 class="govuk-heading-l">{{ pageName }}</h1>
+    {% if signedInEmail %}
+      <p class="govuk-body">We use Internal Access to verify your identity.</p>
+      <p class="govuk-body">You are signed in as <a class="govuk-link" href="mailto:{{ signedInEmail }}">{{ signedInEmail }}</a>. You can start using this service immediately.</p>
+      <form class="govuk-body" method="post" action="/auth/logout">If this is not your email address, <input type="hidden" name="csrfToken" value="{{ logoutCsrf }}"><button class="govuk-link app-link-button" type="submit">sign out of Internal Access</button>.</form>
+    {% else %}
+      <p class="govuk-body">You need to sign in to check and provide data on behalf of {{ organisationName }}.</p>
+      <p class="govuk-body">This service uses Internal Access to sign you in.</p>
+      <p class="govuk-body govuk-!-margin-bottom-0">You will need to:</p>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>Enter your work email address ending gov.uk.</li>
+        <li>Enter a code to authenticate your email address.</li>
+      </ul>
+    {% endif %}
+    {{ govukButton({ text: "Continue", href: continueUrl, classes: "govuk-!-margin-top-4" }) }}
   </div>
 </div>
 {% endblock %}
