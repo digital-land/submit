@@ -20,7 +20,7 @@
         <p>Copy and send this link to someone and they will be able to view the results.</p>
 
         {% set share_url = options.shareLink %}
-        <p><code><a href="{{share_url}}">{{share_url}}</a></code></p>
+        <p><code><a style="overflow-wrap: anywhere; word-break: break-all;" href="{{share_url}}">{{share_url}}</a></code></p>
 
         {{ govukButton({
         text: "Copy link",
