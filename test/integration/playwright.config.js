@@ -3,6 +3,15 @@
 // @ts-check
 import { defineConfig, devices } from '@playwright/test'
 import config from '../../config/index.js'
+import { createAuthEnvironment } from '../authEnvironment.js'
+
+function webServerAuthEnvironment () {
+  if (process.env.AUTH_JWT_PRIVATE_KEY) return {} // Playwright inherits the signing key and audience.
+  if (process.env.SUBMIT_JWT_PUBLIC_KEY) {
+    throw new Error('Set AUTH_JWT_PRIVATE_KEY to match the configured SUBMIT_JWT_PUBLIC_KEY')
+  }
+  return { AUTH_JWT_PRIVATE_KEY: createAuthEnvironment().AUTH_JWT_PRIVATE_KEY }
+}
 
 /**
  * Read environment variables from file.
@@ -84,9 +93,20 @@ export default defineConfig({
   ],
 
   /* Run your local dev server before starting the tests */
-  webServer: {
+  webServer: [{
+    command: 'node ../mock-oidc.js',
+    url: 'http://127.0.0.1:9456/.well-known/openid-configuration',
+    reuseExistingServer: false
+  }, {
     command: 'NODE_ENV=test npm run start',
+    env: {
+      ...webServerAuthEnvironment(),
+      INTERNAL_ACCESS_ISSUER: 'http://127.0.0.1:9456',
+      INTERNAL_ACCESS_CLIENT_ID: 'test-client',
+      INTERNAL_ACCESS_CLIENT_SECRET: 'test-secret',
+      INTERNAL_ACCESS_CALLBACK_URL: `http://127.0.0.1:${config.port}/auth/callback`
+    },
     url: `http://127.0.0.1:${config.port}`,
     reuseExistingServer: !process.env.CI
-  }
+  }]
 })

@@ -2,7 +2,7 @@ import request from 'supertest'
 import express from 'express'
 import router from '../../src/routes/health.js'
 import { beforeEach, describe, it, expect, vi } from 'vitest'
-import AWS from 'aws-sdk'
+import { s3Client } from '../../src/utils/s3Client.js'
 import { createClient } from 'redis'
 import config from '../../config/index.js'
 import datasette from '../../src/services/datasette.js'
@@ -10,7 +10,7 @@ import datasette from '../../src/services/datasette.js'
 const app = express()
 app.use('/', router)
 
-vi.mock('aws-sdk')
+vi.mock('../../src/utils/s3Client.js', () => ({ s3Client: { send: vi.fn() } }))
 vi.mock('redis')
 vi.mock('../../src/services/datasette.js', () => ({
   default: {
@@ -20,15 +20,7 @@ vi.mock('../../src/services/datasette.js', () => ({
 
 process.env.GIT_COMMIT = 'test_commit_short'
 
-const mockS3Bucket = (promiseFactory) => {
-  AWS.S3.mockImplementation(function () {
-    return {
-      headBucket: vi.fn().mockReturnValue({
-        promise: vi.fn().mockImplementation(promiseFactory)
-      })
-    }
-  })
-}
+const mockS3Bucket = (promiseFactory) => s3Client.send.mockImplementation(promiseFactory)
 
 describe('GET health', () => {
   beforeEach(() => {

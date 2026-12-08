@@ -1,5 +1,5 @@
 # Shared runtime for build and production
-ARG NODE_VERSION=24.22.1
+ARG NODE_VERSION=24.22.3
 FROM node:${NODE_VERSION}-trixie-slim AS base
 
 RUN apt-get update \
@@ -21,8 +21,19 @@ COPY --chown=node:node . .
 
 RUN npm run build
 
+# Keep dev dependencies out of the production image
+RUN npm prune --omit=dev --ignore-scripts
+
 # Stage 2: Production
 FROM base AS production
+
+# Nothing needs a package manager at runtime, and the copies bundled with the
+# Node image carry their own vulnerable dependencies.
+USER root
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg
+USER node
 
 WORKDIR /app
 
@@ -43,4 +54,5 @@ ENV PORT=5000
 
 EXPOSE 5000
 
-CMD ["npm", "start"]
+# Keep in step with the "start" script in package.json
+CMD ["node", "--import", "./src/serverSetup/sentry.js", "index.js"]

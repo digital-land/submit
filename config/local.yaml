@@ -24,3 +24,4 @@ url: 'http://localhost:5000/'
 features:
   submitEndpointForm:
     enabled: true
+showErrorDetails: true

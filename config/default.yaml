@@ -24,10 +24,11 @@ serviceName: 'Check and provide planning data'
 # NOTE: the keys in this map are sometimes referred to as "serviceType" in the templates
 serviceNames: {
     submit: 'Check and provide your planning data',
-    check: 'Check your planning data',
+    check: 'Check and provide your planning data',
     manage: 'Check and provide planning data'
 }
 datasetteUrl: 'https://datasette.planning.data.gov.uk'
+showErrorDetails: false
 checkService:
     # used as User-Agent header when checking the accessibility
     # of user supplied URLs

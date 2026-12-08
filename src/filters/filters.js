@@ -1,5 +1,5 @@
 import { getkeys, getContext } from './debuggingFilters.js'
-import xGovFilters from '@x-govuk/govuk-prototype-filters'
+import { govukMarkdown, govukDateTime } from './govukFilters.js'
 import validationMessageLookup from './validationMessageLookup.js'
 import toErrorList from './toErrorList.js'
 import prettifyColumnName from './prettifyColumnName.js'
@@ -14,6 +14,8 @@ import { endpointSubmissionFormToolDeepLink } from './endpointSubmissionFormDeep
 import { isFeatureEnabled } from '../utils/features.js'
 import { getNavigationLinks } from './getNavigationLinks.js'
 import { aOrAn } from './aOrAn.js'
+import { jsonScript } from './jsonScript.js'
+import { httpUrlOrNull } from '../utils/html.js'
 /** maps dataset status (as returned by `fetchLpaOverview` middleware to a
  * CSS class used by the govuk-tag component
  */
@@ -30,8 +32,6 @@ export function statusToTagClass (status) {
   console.assert(status in statusToTagClassMapping, `statusToTagClass: unknown status ${status}`)
   return statusToTagClassMapping[status]
 }
-
-const { govukMarkdown, govukDateTime } = xGovFilters
 
 const addFilters = (nunjucksEnv) => {
   // Wrapper function for datasetSlugToReadableName filter to allow working with async loading of the mapping data
@@ -55,6 +55,9 @@ const addFilters = (nunjucksEnv) => {
   nunjucksEnv.addFilter('schemaIssues', schemaIssues)
   nunjucksEnv.addFilter('isFeatureEnabled', isFeatureEnabled)
   nunjucksEnv.addFilter('getNavigationLinks', getNavigationLinks)
+  nunjucksEnv.addFilter('jsonScript', jsonScript)
+  // Returns the value only if it is an absolute http(s) URL, otherwise null. Use before putting data in an href.
+  nunjucksEnv.addFilter('httpUrl', httpUrlOrNull)
 }
 
 export default addFilters

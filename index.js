@@ -5,6 +5,7 @@ import dotenv from 'dotenv'
 import logger from './src/utils/logger.js'
 import { types } from './src/utils/logging.js'
 import config from './config/index.js'
+import { configureAuth } from './src/services/asyncAuth.js'
 
 import { setupMiddlewares } from './src/serverSetup/middlewares.js'
 import { setupRoutes } from './src/serverSetup/routes.js'
@@ -16,6 +17,7 @@ import { initDatasetSlugToReadableNameFilter } from './src/utils/datasetSlugToRe
 import { initOrgIdToNameFilter } from './src/utils/orgIdToName.js'
 
 dotenv.config()
+configureAuth()
 
 const datasetSlugToReadableName = await initDatasetSlugToReadableNameFilter()
 await initOrgIdToNameFilter()
@@ -23,7 +25,7 @@ const app = express()
 
 app.disable('x-powered-by')
 
-if (config.environment !== 'development') {
+if (['production', 'staging', 'development'].includes(config.environment)) {
   app.set('trust proxy', 1)
 }
 
@@ -37,9 +39,15 @@ setupRoutes(app)
 setupSentry(app)
 setupErrorHandlers(app)
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   logger.info({
     message: `listening on all interfaces (0.0.0.0) on port ${config.port}`,
     type: types.AppLifecycle
   })
+})
+
+// The container runs node as PID 1, which ignores SIGTERM unless it is handled.
+process.once('SIGTERM', () => {
+  logger.info({ message: 'SIGTERM received, shutting down', type: types.AppLifecycle })
+  server.close(() => process.exit(0))
 })

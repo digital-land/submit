@@ -1,29 +1,56 @@
-{% from "govuk/components/radios/macro.njk" import govukRadios %}
-{% from "govuk/components/button/macro.njk" import govukButton %}
-{% from "govuk/components/notification-banner/macro.njk" import govukNotificationBanner %}
-
 {% extends "layouts/main.html" %}
 
-{% set pageName = 'Cookie notice for Check and provide planning and housing data for England' %}
+{% set pageName = 'Cookies for Check and provide planning and housing data for England' %}
 {% set serviceType = 'manage' %}
 {% set navigationItems = currentPath | getNavigationLinks(['organisations', 'guidance', 'community', 'extract']) %}
 {% set markdownContent %}
 
-# Check and provide planning and housing data for England cookies notice
+# Cookies for Check and provide planning and housing data for England
 
-The Check and provide planning and housing data for England service puts cookies onto your computer to collect information about how you use the service. This helps us to:
+Cookies are small files saved on your phone, tablet or computer when you visit a website.
 
-* update and improve the service based on your needs
-* remember the notifications you’ve seen so that we do not show them to you again
+We use essential cookies to make this site work and collect information about how you use our service.
 
-We do not collect any personal information that could be used to identify you. Read our [privacy notice](/privacy-notice/) to see what personal information we do collect.
+[Read our privacy notice to see what personal information we collect.](/privacy-notice/)
 
 ## Essential cookies
 
 Essential cookies are needed for the service to work. We do not need to ask for permission to use them.
 
+## Signing in and your session (essential)
+
+We use cookies to keep you signed in and to remember your progress through the service.
+
+You sign in to this service using GOV.UK Internal Access. Internal Access sets its own cookies. Read the [Internal Access cookie policy](https://sso.service.security.gov.uk/cookie-policy) to find out more.
+
+The Check and provide planning and housing data for England service sets the following cookies:
+
+<table class="govuk-table">
+    <thead class="govuk-table__head">
+      <tr class="govuk-table__row">
+        <th scope="col" class="govuk-table__header">Name</th>
+        <th scope="col" class="govuk-table__header">Purpose</th>
+        <th scope="col" class="govuk-table__header">Expires</th>
+      </tr>
+    </thead>
+    <tbody class="govuk-table__body">
+      <tr class="govuk-table__row">
+        <th scope="row" class="govuk-table__header">connect.sid</th>
+        <td class="govuk-table__cell">Remembers your session and progress through the service</td>
+        <td class="govuk-table__cell">7 days or when you sign out</td>
+      </tr>
+      <tr class="govuk-table__row">
+        <th scope="row" class="govuk-table__header">submit_access_token</th>
+        <td class="govuk-table__cell">Checks that you are signed in</td>
+        <td class="govuk-table__cell">Up to 8 hours or when you sign out</td>
+      </tr>
+    </tbody>
+</table>
+
 {% endset %}
 
 {% block content %}
-    {{markdownContent | govukMarkdown(headingsStartWith="xl") | safe}}
+
+  {{markdownContent | govukMarkdown(headingsStartWith="xl") | safe}}
+
 {% endblock content %}

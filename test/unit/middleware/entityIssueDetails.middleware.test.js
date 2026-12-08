@@ -10,25 +10,25 @@ describe('issueDetails.middleware.js', () => {
   describe('getIssueField', () => {
     it('returns an object with key, value, and classes properties', () => {
       const text = 'Issue Text'
-      const html = '<p>Issue HTML</p>'
+      const value = '<p>Issue HTML</p>'
       const classes = ['issue-class']
-      const result = getIssueField(text, html, classes)
+      const result = getIssueField(text, value, classes)
 
       expect(result).toEqual({
         key: { text },
-        value: { html, originalValue: html },
+        value: { html: '&lt;p&gt;Issue HTML&lt;/p&gt;', originalValue: value },
         classes
       })
     })
 
     it('returns an object with default classes if classes are not provided', () => {
       const text = 'Issue Text'
-      const html = '<p>Issue HTML</p>'
-      const result = getIssueField(text, html)
+      const value = 'plain value'
+      const result = getIssueField(text, value)
 
       expect(result).toEqual({
         key: { text },
-        value: { html, originalValue: html },
+        value: { html: value, originalValue: value },
         classes: ''
       })
     })

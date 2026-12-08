@@ -156,7 +156,8 @@ describe('issueTableMiddleware', () => {
         {
           columns: {
             reference: {
-              html: "<a href='/organisations/lpa-value/dataset-value/issue-type-value/issue-field-value/entity/1'>entity1</a>",
+              html: '<a href="/organisations/lpa-value/dataset-value/issue-type-value/issue-field-value/entity/1">entity1</a>',
+              referenceText: 'entity1',
               error: undefined
             },
             name: {
@@ -174,7 +175,8 @@ describe('issueTableMiddleware', () => {
         {
           columns: {
             reference: {
-              html: "<a href='/organisations/lpa-value/dataset-value/issue-type-value/issue-field-value/entity/2'>entity2</a>",
+              html: '<a href="/organisations/lpa-value/dataset-value/issue-type-value/issue-field-value/entity/2">entity2</a>',
+              referenceText: 'entity2',
               error: undefined
             },
             name: {

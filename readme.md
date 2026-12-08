@@ -125,7 +125,7 @@ Below is a list of dependencies needed to develop, run and deploy the applicatio
     nvm use
     ```
     CI and deployment builds read `.nvmrc`. Standalone Docker and Compose
-    builds default to Node.js 24.22.1.
+    builds default to Node.js 24.22.3.
     When upgrading Node.js, keep `.nvmrc`, the defaults in `dockerfile` and
     both frontend Compose files, and the `package.json` engine requirement
     aligned, then regenerate `package-lock.json` with npm.
@@ -185,6 +185,11 @@ of [package.json](package.json)) for more examples.
     ```
     npm run dev
     ```
+
+`npm run dev` prepares local authentication settings in `.env` and starts the
+backend services and application. Rerun it after changing those settings.
+`start:local` and `start:local:live` prepare the same settings but require the
+backend services to be running already. Keep `.env` out of version control.
 
 ### Mac users only
 
