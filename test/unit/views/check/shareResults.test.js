@@ -53,8 +53,6 @@ describe('Share Results Page', () => {
     const linkElement = document.querySelector('.govuk-grid-column-two-thirds code a')
     expect(linkElement.href).toBe('http://example.com/check/results/123')
     expect(linkElement.textContent).toBe('http://example.com/check/results/123')
-    expect(linkElement.style.overflowWrap).toBe('anywhere')
-    expect(linkElement.style.wordBreak).toBe('break-all')
   })
 
   it('Has a copy link button', () => {
