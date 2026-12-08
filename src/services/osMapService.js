@@ -6,6 +6,9 @@
  * Without them the map uses its fallback style.
  */
 
+import logger from '../utils/logger.js'
+import { types } from '../utils/logging.js'
+
 export const OS_MAPS_BASE_URL = 'https://api.os.uk/maps/'
 const OS_TOKEN_URL = 'https://api.os.uk/oauth2/token/v1'
 const TOKEN_EXPIRY_BUFFER_MS = 30 * 1000
@@ -27,6 +30,18 @@ let cachedToken = { accessToken: null, expiresAt: 0 }
 let pendingToken = null
 
 export const isOsMapConfigured = () => Boolean(process.env.OS_CLIENT_KEY && process.env.OS_CLIENT_SECRET)
+
+/**
+ * Logs a warning at startup when OS credentials are missing. Maps then use the
+ * fallback basemap without any error in the browser, so this is the only sign.
+ */
+export const warnIfOsMapNotConfigured = () => {
+  if (isOsMapConfigured()) return
+  logger.warn({
+    message: 'OS_CLIENT_KEY or OS_CLIENT_SECRET is not set, so maps will use the fallback basemap instead of Ordnance Survey',
+    type: types.AppLifecycle
+  })
+}
 
 /**
  * @param {string} path decoded path below the OS maps base URL

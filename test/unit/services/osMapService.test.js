@@ -6,8 +6,10 @@ import {
   isOsMapConfigured,
   isSameOriginRequest,
   resetOsAccessTokenCache,
-  rewriteOsUrls
+  rewriteOsUrls,
+  warnIfOsMapNotConfigured
 } from '../../../src/services/osMapService.js'
+import logger from '../../../src/utils/logger.js'
 
 const tokenResponse = (token = 'token-1', expiresIn = '299') => ({
   ok: true,
@@ -37,6 +39,27 @@ describe('osMapService', () => {
       expect(isOsMapConfigured()).toBe(true)
       vi.stubEnv('OS_CLIENT_SECRET', '')
       expect(isOsMapConfigured()).toBe(false)
+    })
+  })
+
+  describe('warnIfOsMapNotConfigured', () => {
+    it('warns when credentials are missing', () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      vi.stubEnv('OS_CLIENT_KEY', '')
+
+      warnIfOsMapNotConfigured()
+
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('fallback basemap') }))
+      warnSpy.mockRestore()
+    })
+
+    it('stays quiet when credentials are set', () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+
+      warnIfOsMapNotConfigured()
+
+      expect(warnSpy).not.toHaveBeenCalled()
+      warnSpy.mockRestore()
     })
   })
 
