@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext } from '../../../src/assets/js/map'
+import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext, getMapStyle, fallbackMapStyle } from '../../../src/assets/js/map'
 import parse from 'wellknown'
 import * as maplibregl from 'maplibre-gl'
 
@@ -32,11 +32,35 @@ vi.mock('wellknown', () => ({
   parse: vi.fn().mockReturnValue({ type: 'Polygon', coordinates: [[0, 0], [1, 1]] })
 }))
 
-vi.mock('../../../src/assets/js/os-api-token.js', () => ({
-  getApiToken: vi.fn().mockReturnValue('valid-token')
-}))
-
 describe('map.js', () => {
+  describe('getMapStyle', () => {
+    it('uses the OS style when the server provides one', async () => {
+      const style = { version: 8, sources: {}, layers: [] }
+      global.fetch.mockResolvedValueOnce({ status: 200, json: () => Promise.resolve(style) })
+
+      expect(await getMapStyle()).toEqual(style)
+      expect(global.fetch).toHaveBeenCalledWith('/api/os/style.json')
+    })
+
+    it('uses the fallback style quietly when OS is not configured', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      global.fetch.mockResolvedValueOnce({ status: 204 })
+
+      expect(await getMapStyle()).toBe(fallbackMapStyle)
+      expect(warnSpy).not.toHaveBeenCalled()
+      warnSpy.mockRestore()
+    })
+
+    it('uses the fallback style when the request fails', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      global.fetch.mockRejectedValueOnce(new Error('network down'))
+
+      expect(await getMapStyle()).toBe(fallbackMapStyle)
+      expect(warnSpy).toHaveBeenCalled()
+      warnSpy.mockRestore()
+    })
+  })
+
   describe('Map class extended tests', () => {
     it('should add controls based on interactivity', () => {
       const mapInteractive = new Map({ containerId: 'map', data: [], interactive: true })
@@ -197,11 +221,8 @@ describe('map.js', () => {
       )
     })
 
-    it('should default to maptiler style if token fetch fails', async () => {
-      vi.mock('../../../src/assets/js/os-api-token.js', () => ({
-        getApiToken: vi.fn().mockReturnValue(''),
-        getFreshApiToken: vi.fn().mockRejectedValue(new Error('API token fetch failed'))
-      }))
+    it('should default to maptiler style if OS is not configured', async () => {
+      global.fetch.mockResolvedValueOnce({ status: 204 })
 
       global.window.serverContext = {
         containerId: 'map',

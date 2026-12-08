@@ -3,7 +3,6 @@ import * as maplibregl from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl-shared.mjs?url'
 import { capitalize, startCase } from 'lodash'
-import { getApiToken, getFreshApiToken } from './os-api-token.js'
 
 // Serve the module worker and its shared chunk from the built public assets.
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
@@ -17,8 +16,9 @@ const pointOpacity = 0.8
 const pointRadius = 5
 const pointColor = '#008'
 const popupMaxListLength = 10
-const defaultOsMapStyle = '/public/static/map-layers/OS_VTS_3857_Light.json'
-const fallbackMapStyle = 'https://api.maptiler.com/maps/basic-v2/style.json?key=ncAXR9XEn7JgHBLguAUw'
+// Served by this app with OS URLs pointing at its OS proxy, or 204 when OS isn't configured.
+const osMapStyleUrl = '/api/os/style.json'
+export const fallbackMapStyle = 'https://api.maptiler.com/maps/basic-v2/style.json?key=ncAXR9XEn7JgHBLguAUw'
 
 /**
  * @typedef {Object} MapGeometry
@@ -51,26 +51,10 @@ export class Map {
     this.authority = opts.authority ?? null
     this.map = new maplibregl.Map({
       container: this.opts.containerId,
-      style: this.opts.style ?? defaultOsMapStyle,
+      style: this.opts.style ?? fallbackMapStyle,
       zoom: 11,
       center: [-0.1298779, 51.4959698],
-      interactive: this.opts.interactive ?? true,
-      transformRequest: (url, resourceType) => {
-        if (url.indexOf('api.os.uk') > -1) {
-          if (!/[?&]key=/.test(url)) url += '?key=null'
-
-          const requestToMake = {
-            url: url + '&srs=3857'
-          }
-
-          const token = getApiToken()
-          requestToMake.headers = {
-            Authorization: 'Bearer ' + token
-          }
-
-          return requestToMake
-        }
-      }
+      interactive: this.opts.interactive ?? true
     })
 
     // Add map controls
@@ -474,6 +458,23 @@ export const generateBoundingBox = async (boundaryGeoJsonUrl) => {
   return calculateBoundingBoxFromGeometries(coordinates)
 }
 
+/**
+ * The OS map style from this app's OS proxy, or the fallback style when OS isn't
+ * configured (204) or the style can't be loaded.
+ *
+ * @returns {Promise<Object|string>} a style object, or the fallback style URL
+ */
+export const getMapStyle = async () => {
+  try {
+    const response = await fetch(osMapStyleUrl)
+    if (response.status === 200) return await response.json()
+    if (response.status !== 204) console.warn('Could not load the OS map style, using the fallback', response.status)
+  } catch (error) {
+    console.warn('Could not load the OS map style, using the fallback', error.message)
+  }
+  return fallbackMapStyle
+}
+
 export const createMapFromServerContext = async () => {
   const { containerId, geometries, mapType, geoJsonUrl, boundaryGeoJsonUrl, authority } = window.serverContext
   const options = {
@@ -486,13 +487,7 @@ export const createMapFromServerContext = async () => {
     authority
   }
 
-  // fetch initial token
-  try {
-    await getFreshApiToken()
-  } catch (error) {
-    console.error('Error fetching OS Map API token', error.message)
-    options.style = fallbackMapStyle
-  }
+  options.style = await getMapStyle()
 
   // if the geoJsonUrl is provided, generate the paginated GeoJSON links
   if (geoJsonUrl) {
