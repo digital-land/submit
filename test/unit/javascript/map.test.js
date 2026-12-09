@@ -130,6 +130,79 @@ describe('map.js', () => {
     })
   })
 
+  describe('falling back when OS rejects the key', () => {
+    const osStyle = { version: 8, sources: { esri: { type: 'vector', url: '/api/os/maps/vector/v1/vts' } }, layers: [] }
+    const tileJsonRejected = { sourceId: 'esri', error: Object.assign(new Error('Unauthorized'), { status: 401 }) }
+    let handlers
+    let warnSpy
+
+    // A MapLibre mock that holds events until the test fires them, so the
+    // basemap source can fail before the map loads, as it does in MapLibre.
+    const createMap = (style) => {
+      handlers = {}
+      maplibregl.Map.mockImplementationOnce(function () {
+        return {
+          addControl: vi.fn(),
+          on: vi.fn((event, callback) => { (handlers[event] ??= []).push(callback) }),
+          setStyle: vi.fn(),
+          getStyle: vi.fn().mockReturnValue({ layers: [] })
+        }
+      })
+      return new Map({ containerId: 'map', data: [], interactive: false, style })
+    }
+    const fire = (event, data) => handlers[event]?.forEach(callback => callback(data))
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      warnSpy.mockRestore()
+    })
+
+    it('switches to the fallback style once when the OS style loads but its TileJSON returns 401', () => {
+      const map = createMap(osStyle)
+
+      fire('error', tileJsonRejected)
+      fire('error', tileJsonRejected)
+
+      expect(map.map.setStyle).toHaveBeenCalledTimes(1)
+      expect(map.map.setStyle).toHaveBeenCalledWith(fallbackMapStyle)
+    })
+
+    it('ignores errors loading individual tiles', () => {
+      const map = createMap(osStyle)
+
+      fire('error', { ...tileJsonRejected, tile: {} })
+
+      expect(map.map.setStyle).not.toHaveBeenCalled()
+    })
+
+    it('ignores errors from sources that are not part of the basemap', () => {
+      const map = createMap(osStyle)
+
+      fire('error', { ...tileJsonRejected, sourceId: 'dataset' })
+
+      expect(map.map.setStyle).not.toHaveBeenCalled()
+    })
+
+    it('ignores errors once the map has loaded', () => {
+      const map = createMap(osStyle)
+
+      fire('load')
+      fire('error', tileJsonRejected)
+
+      expect(map.map.setStyle).not.toHaveBeenCalled()
+    })
+
+    it('does nothing when the map already uses the fallback style', () => {
+      const map = createMap(fallbackMapStyle)
+
+      expect(handlers.error).toBeUndefined()
+      expect(map.map.setStyle).not.toHaveBeenCalled()
+    })
+  })
+
   describe('calculateBoundingBoxFromGeometries extended tests', () => {
     it('should handle empty arrays gracefully', () => {
       const result = calculateBoundingBoxFromGeometries([])

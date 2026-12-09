@@ -58,6 +58,8 @@ export class Map {
       transformRequest: resolveOsProxyUrl
     })
 
+    this.fallBackIfBasemapSourceFails()
+
     // Add map controls
     this.addControls(this.opts.interactive)
 
@@ -78,6 +80,30 @@ export class Map {
       }
 
       if (opts.interactive) this.addPopupToMap()
+    })
+  }
+
+  /**
+   * The OS style is served whenever the server has an OS API key, but OS can
+   * still reject that key (expired, or without Vector Tile API access). That
+   * surfaces as the basemap source's TileJSON request failing, which MapLibre
+   * reports before the map's load event. Switch to the fallback style then,
+   * once, so the user still gets a basemap. Errors loading individual tiles
+   * (which carry `tile`) and errors after load are left alone.
+   */
+  fallBackIfBasemapSourceFails () {
+    const style = this.opts.style
+    if (!style || typeof style !== 'object') return
+
+    const basemapSourceIds = new Set(Object.keys(style.sources ?? {}))
+    let loaded = false
+    let fellBack = false
+    this.map.on('load', () => { loaded = true })
+    this.map.on('error', (event) => {
+      if (loaded || fellBack || event.tile || !basemapSourceIds.has(event.sourceId)) return
+      fellBack = true
+      console.warn('Could not load the OS basemap, using the fallback', event.error?.message)
+      this.map.setStyle(fallbackMapStyle)
     })
   }
 
