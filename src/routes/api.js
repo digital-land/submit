@@ -14,12 +14,9 @@ import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 
 const OS_MAP_STYLE = JSON.parse(readFileSync(new URL('../assets/static/map-layers/OS_VTS_3857_Light.json', import.meta.url), 'utf8'))
-// OS URLs are rewritten to this root-relative path rather than an absolute URL,
-// so they always match the origin the page was loaded from. map.js resolves them
-// against window.location before MapLibre requests them.
+// Root-relative, so it matches whatever origin the page was loaded from.
 const OS_MAP_PROXY_PATH = '/api/os/maps/'
-// private: the same-origin check runs only here, so a shared cache must not
-// serve tiles to other sites.
+// private: shared caches would skip the same-origin check.
 const OS_MAP_CACHE_CONTROL = 'private, max-age=86400'
 
 const router = express.Router()
@@ -84,9 +81,8 @@ router.get('/lpa-boundary/:boundaryId', async (req, res) => {
 })
 
 /**
- * The OS map style, with its OS URLs pointing at the proxy. Responds 204 when
- * the OS API key isn't configured, so the map uses its fallback style without
- * logging an error.
+ * The OS map style, pointing at the proxy. 204 when OS isn't configured, so the
+ * map falls back without logging an error.
  *
  * @route GET /os/style.json
  */
@@ -103,14 +99,12 @@ const upstreamFailed = (res, error) => {
 }
 
 /**
- * Proxies OS vector tile, sprite and font requests, adding the server's OS
- * token, so the token never reaches the browser.
+ * Proxies OS vector tile requests, adding the server's API key.
  *
  * @route GET /os/maps/*
  */
 export async function getOsMapResource (req, res) {
   const path = req.params[0]
-  // Only successful tile, sprite and font responses are cached (set below).
   res.set('Cache-Control', 'no-store')
   if (!isOsMapConfigured()) return res.status(404).json({ error: 'Not Found' })
   if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Forbidden' })
@@ -123,8 +117,7 @@ export async function getOsMapResource (req, res) {
     return upstreamFailed(res, error)
   }
 
-  // OS error bodies can echo the request URL, which carries the key, so they
-  // are never passed on.
+  // OS error bodies can echo the request URL, key included.
   if (!upstream.ok) {
     upstream.body?.cancel().catch(() => {})
     logger.warn({ message: `OS maps proxy got status ${upstream.status} for ${path}`, type: types.External })
@@ -144,7 +137,7 @@ export async function getOsMapResource (req, res) {
     return res.json(rewriteOsUrls(body, OS_MAP_PROXY_PATH))
   }
 
-  // The body is read under the same timeout as the request, so this can fail too.
+  // The request timeout also covers reading the body.
   let body
   try {
     body = Buffer.from(await upstream.arrayBuffer())

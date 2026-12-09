@@ -1,9 +1,8 @@
 /**
  * @module services-os-map
  *
- * @description Serves Ordnance Survey vector tiles through this service, so the
- * OS API key stays on the server. Needs OS_API_KEY, for an OS Data Hub project
- * with the OS Vector Tile API. Without it the map uses its fallback style.
+ * @description Proxies OS vector tiles so the OS API key stays on the server.
+ * Needs OS_API_KEY for an OS Data Hub project with the Vector Tile API.
  */
 
 import config from '../../config/index.js'
@@ -13,9 +12,8 @@ import { types } from '../utils/logging.js'
 export const OS_MAPS_BASE_URL = 'https://api.os.uk/maps/'
 const UPSTREAM_TIMEOUT_MS = 10 * 1000
 
-// The only OS Vector Tile API resources the map needs. Paths are matched in full
-// and no pattern allows "." or "/" inside a segment, so dot-segments can never
-// reach OS and the key can't be pointed at other OS products.
+// Matched in full, with no "." or "/" inside a segment, so dot-segments can't
+// reach OS and the key can't be used for other OS products.
 const ALLOWED_PATHS = [
   /^vector\/v1\/vts$/,
   /^vector\/v1\/vts\/tile\/\d{1,2}\/\d{1,7}\/\d{1,7}\.pbf$/,
@@ -25,10 +23,7 @@ const ALLOWED_PATHS = [
 
 export const isOsMapConfigured = () => Boolean(process.env.OS_API_KEY)
 
-/**
- * Logs a warning at startup when the OS API key is missing. Maps then use the
- * fallback basemap without any error in the browser, so this is the only sign.
- */
+// The browser shows no error when the key is missing, so this is the only sign.
 export const warnIfOsMapNotConfigured = () => {
   if (isOsMapConfigured()) return
   logger.warn({
@@ -49,9 +44,8 @@ const encodePath = (path) => path
   .join('/')
 
 /**
- * Fetches an OS maps resource with the server's API key. Check the path with
- * isAllowedOsMapPath first. Query parameters are fixed here; anything the
- * browser sends is dropped. The URL contains the key, so never log it.
+ * Check the path with isAllowedOsMapPath first. The URL contains the key, so
+ * never log it.
  *
  * @param {string} path decoded path below the OS maps base URL
  * @returns {Promise<Response>}
@@ -64,9 +58,8 @@ export const fetchOsMapResource = async (path) => {
 }
 
 /**
- * Rewrites api.os.uk maps URLs so the requests MapLibre makes for them go through
- * the proxy. Query strings are dropped, so a key OS echoes back never reaches the
- * browser; the proxy sets the query parameters itself.
+ * Points api.os.uk maps URLs at the proxy. Query strings are dropped, so a key
+ * OS echoes back never reaches the browser.
  *
  * @param {*} value
  * @param {string} proxyBaseUrl proxy URL or root-relative path ending in "/"
@@ -85,10 +78,8 @@ export const rewriteOsUrls = (value, proxyBaseUrl) => {
 }
 
 /**
- * Only our own map pages should be able to use the proxy. Browsers set
- * Sec-Fetch-Site and page JavaScript can't change it. For browsers that don't
- * send it, compare the Origin or Referer origin with the configured public
- * origin, not the request's Host, which a CDN or load balancer may have changed.
+ * Uses Sec-Fetch-Site when the browser sends it. Otherwise compares Origin or
+ * Referer with the configured origin, not Host, which a proxy may have changed.
  *
  * @param {import('express').Request} req
  * @returns {boolean}

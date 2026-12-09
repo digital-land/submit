@@ -136,8 +136,7 @@ describe('map.js', () => {
     let handlers
     let warnSpy
 
-    // A MapLibre mock that holds events until the test fires them, so the
-    // basemap source can fail before the map loads, as it does in MapLibre.
+    // Holds events until the test fires them, so the basemap can fail before load.
     const createMap = (style) => {
       handlers = {}
       maplibregl.Map.mockImplementationOnce(function () {
@@ -171,10 +170,8 @@ describe('map.js', () => {
     })
 
     it('keeps the dataset on the map when it renders while the fallback style is loading', () => {
-      // Models MapLibre's style swap: diffing keeps the old style attached until
-      // the new one has downloaded, while diff: false detaches it at once. The
-      // map fires load once, on the first render where its current style has
-      // loaded, and the OS style counts as loaded once its TileJSON has failed.
+      // Models MapLibre: diffing keeps the old style until the new one arrives,
+      // diff: false swaps at once, and load fires on the first loaded render.
       let currentStyle = { loaded: true, sources: {} }
       let incomingStyle = null
       let loadFired = false

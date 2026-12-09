@@ -84,17 +84,12 @@ export class Map {
   }
 
   /**
-   * The OS style is served whenever the server has an OS API key, but OS can
-   * still reject that key (expired, or without Vector Tile API access). That
-   * surfaces as the basemap source's TileJSON request failing, which MapLibre
-   * reports before the map's load event. Switch to the fallback style then,
-   * once, so the user still gets a basemap. Errors loading individual tiles
-   * (which carry `tile`) and errors after load are left alone.
+   * If OS rejects the server's key, the basemap's TileJSON request fails before
+   * the map loads. Switch to the fallback style once when that happens.
    *
-   * `diff: false` detaches the OS style straight away. Diffing would keep it
-   * attached while the fallback style downloads, and since the failed source
-   * counts as loaded, the map could fire its one load event on the OS style,
-   * so the dataset layers added then would be lost when the fallback arrived.
+   * `diff: false` detaches the OS style at once; otherwise the map can fire its
+   * one load event on the OS style, and lose the dataset layers when the
+   * fallback arrives.
    */
   fallBackIfBasemapSourceFails () {
     const style = this.opts.style
@@ -491,10 +486,8 @@ export const generateBoundingBox = async (boundaryGeoJsonUrl) => {
 }
 
 /**
- * The OS map style from this app's OS proxy, or the fallback style when OS isn't
- * configured (204) or the style can't be loaded.
- *
- * @returns {Promise<Object|string>} a style object, or the fallback style URL
+ * @returns {Promise<Object|string>} the OS style, or the fallback style URL when
+ * OS isn't configured (204) or the style can't be loaded
  */
 export const getMapStyle = async () => {
   try {
@@ -508,10 +501,8 @@ export const getMapStyle = async () => {
 }
 
 /**
- * MapLibre transformRequest: the OS style and TileJSON point at this app's OS
- * proxy by root-relative path, so resolve them against the page's own origin.
- * Requests to the proxy then always count as same-origin, whatever host the
- * page was opened on.
+ * MapLibre transformRequest: resolves root-relative OS proxy URLs against the
+ * page's own origin, so they're same-origin whatever host the page is on.
  *
  * @param {string} url
  * @returns {{url: string}|undefined}
