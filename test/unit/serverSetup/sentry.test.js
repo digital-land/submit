@@ -44,3 +44,20 @@ it('removes callback query values from root and child spans in the outgoing tran
   }
   await client.close()
 })
+
+it('redacts API keys from outgoing request spans and breadcrumbs', async () => {
+  vi.stubEnv('SENTRY_ENABLED', 'false')
+  const { scrubAuthRequest } = await import('../../../src/serverSetup/sentry.js')
+  const tileUrl = 'https://api.os.uk/maps/vector/v1/vts/tile/12/2045/1365.pbf?srs=3857&key=secret-os-key'
+  const event = {
+    contexts: { trace: { data: { 'url.full': tileUrl } } },
+    spans: [{ description: `GET ${tileUrl}`, data: { 'url.full': tileUrl, 'url.query': 'srs=3857&key=secret-os-key', 'http.method': 'GET' } }],
+    breadcrumbs: [{ category: 'http', data: { url: 'https://api.os.uk/maps/vector/v1/vts', 'http.query': 'key=secret-os-key&srs=3857', status_code: 200 } }]
+  }
+  const scrubbed = scrubAuthRequest(event)
+  expect(JSON.stringify(scrubbed)).not.toMatch(/secret-os-key/)
+  expect(scrubbed.spans[0].data['url.full']).toBe('https://api.os.uk/maps/vector/v1/vts/tile/12/2045/1365.pbf?srs=3857&key=[Filtered]')
+  expect(scrubbed.spans[0].data['url.query']).toBe('srs=3857&key=[Filtered]')
+  expect(scrubbed.breadcrumbs[0].data['http.query']).toBe('key=[Filtered]&srs=3857')
+  expect(scrubbed.breadcrumbs[0].data.status_code).toBe(200)
+})
