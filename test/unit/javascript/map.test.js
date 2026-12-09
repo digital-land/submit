@@ -167,7 +167,47 @@ describe('map.js', () => {
       fire('error', tileJsonRejected)
 
       expect(map.map.setStyle).toHaveBeenCalledTimes(1)
-      expect(map.map.setStyle).toHaveBeenCalledWith(fallbackMapStyle)
+      expect(map.map.setStyle).toHaveBeenCalledWith(fallbackMapStyle, { diff: false })
+    })
+
+    it('keeps the dataset on the map when it renders while the fallback style is loading', () => {
+      // Models MapLibre's style swap: diffing keeps the old style attached until
+      // the new one has downloaded, while diff: false detaches it at once. The
+      // map fires load once, on the first render where its current style has
+      // loaded, and the OS style counts as loaded once its TileJSON has failed.
+      let currentStyle = { loaded: true, sources: {} }
+      let incomingStyle = null
+      let loadFired = false
+      const render = () => {
+        if (currentStyle.loaded && !loadFired) {
+          loadFired = true
+          fire('load')
+        }
+      }
+      handlers = {}
+      maplibregl.Map.mockImplementationOnce(function () {
+        return {
+          addControl: vi.fn(),
+          on: vi.fn((event, callback) => { (handlers[event] ??= []).push(callback) }),
+          setStyle: vi.fn((_, options) => {
+            incomingStyle = { loaded: false, sources: {} }
+            if (options?.diff === false) currentStyle = incomingStyle
+          }),
+          getStyle: vi.fn(() => ({ layers: [] })),
+          addSource: vi.fn((id, source) => { currentStyle.sources[id] = source }),
+          addLayer: vi.fn(),
+          fitBounds: vi.fn()
+        }
+      })
+      new Map({ containerId: 'map', data: ['POLYGON ((0 0, 1 1, 0 0))'], interactive: false, wktFormat: true, style: osStyle }) // eslint-disable-line no-new
+
+      fire('error', tileJsonRejected)
+      render() // the user pans while the fallback style downloads
+      incomingStyle.loaded = true
+      currentStyle = incomingStyle
+      render()
+
+      expect(currentStyle.sources).toHaveProperty('dataset')
     })
 
     it('ignores errors loading individual tiles', () => {

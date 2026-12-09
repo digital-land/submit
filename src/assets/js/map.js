@@ -90,6 +90,11 @@ export class Map {
    * reports before the map's load event. Switch to the fallback style then,
    * once, so the user still gets a basemap. Errors loading individual tiles
    * (which carry `tile`) and errors after load are left alone.
+   *
+   * `diff: false` detaches the OS style straight away. Diffing would keep it
+   * attached while the fallback style downloads, and since the failed source
+   * counts as loaded, the map could fire its one load event on the OS style,
+   * so the dataset layers added then would be lost when the fallback arrived.
    */
   fallBackIfBasemapSourceFails () {
     const style = this.opts.style
@@ -103,7 +108,7 @@ export class Map {
       if (loaded || fellBack || event.tile || !basemapSourceIds.has(event.sourceId)) return
       fellBack = true
       console.warn('Could not load the OS basemap, using the fallback', event.error?.message)
-      this.map.setStyle(fallbackMapStyle)
+      this.map.setStyle(fallbackMapStyle, { diff: false })
     })
   }
 
