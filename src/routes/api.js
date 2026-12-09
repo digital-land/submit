@@ -1,10 +1,12 @@
 import express from 'express'
+import config from '../../config/index.js'
 import { getRequestData } from '../services/asyncRequestApi.js'
 import { shouldShowColumnMapping } from '../services/columnMappingDecider.js'
 import { getBoundaryForLpa } from '../services/boundaryService.js'
 import { readFileSync } from 'node:fs'
 import {
   fetchOsMapResource,
+  getOsAccessToken,
   isAllowedOsMapPath,
   isOsMapConfigured,
   isSameOriginRequest,
@@ -15,7 +17,9 @@ import { types } from '../utils/logging.js'
 
 const OS_MAP_STYLE = JSON.parse(readFileSync(new URL('../assets/static/map-layers/OS_VTS_3857_Light.json', import.meta.url), 'utf8'))
 const OS_MAP_PROXY_PATH = '/api/os/maps/'
-const OS_MAP_CACHE_CONTROL = 'public, max-age=86400'
+// private: the same-origin check runs only here, so a shared cache must not
+// serve tiles to other sites.
+const OS_MAP_CACHE_CONTROL = 'private, max-age=86400'
 
 const router = express.Router()
 
@@ -78,21 +82,34 @@ router.get('/lpa-boundary/:boundaryId', async (req, res) => {
     .json(response)
 })
 
-const osMapProxyBaseUrl = (req) => `${req.protocol}://${req.get('host')}${OS_MAP_PROXY_PATH}`
+// Built from the configured public URL, not the request's Host and protocol,
+// which a CDN or load balancer in front of the app may have changed.
+const osMapProxyBaseUrl = () => new URL(OS_MAP_PROXY_PATH, process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).href
 
 /**
  * The OS map style, with its OS URLs pointing at the proxy. Responds 204 when
  * OS credentials aren't configured, so the map uses its fallback style without
- * logging an error.
+ * logging an error, and 503 when no OS token can be obtained, so the map falls
+ * back instead of loading a style whose tiles would all fail.
  *
  * @route GET /os/style.json
  */
-export function getOsMapStyle (req, res) {
-  // The URLs in the response depend on the request host, so don't let it be cached.
+export async function getOsMapStyle (req, res) {
   res.set('Cache-Control', 'no-store')
   if (!isOsMapConfigured()) return res.status(204).end()
   if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Forbidden' })
-  return res.json(rewriteOsUrls(OS_MAP_STYLE, osMapProxyBaseUrl(req)))
+  try {
+    await getOsAccessToken()
+  } catch (error) {
+    logger.warn({ message: `OS token unavailable, maps will use the fallback basemap: ${error.message}`, type: types.External })
+    return res.status(503).json({ error: 'OS maps unavailable' })
+  }
+  return res.json(rewriteOsUrls(OS_MAP_STYLE, osMapProxyBaseUrl()))
+}
+
+const upstreamFailed = (res, error) => {
+  logger.warn({ message: `OS maps proxy request failed: ${error.message}`, type: types.External })
+  return res.status(error.name === 'TimeoutError' ? 504 : 502).json({ error: 'Upstream request failed' })
 }
 
 /**
@@ -103,6 +120,8 @@ export function getOsMapStyle (req, res) {
  */
 export async function getOsMapResource (req, res) {
   const path = req.params[0]
+  // Only successful tile, sprite and font responses are cached (set below).
+  res.set('Cache-Control', 'no-store')
   if (!isOsMapConfigured()) return res.status(404).json({ error: 'Not Found' })
   if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Forbidden' })
   if (!isAllowedOsMapPath(path)) return res.status(404).json({ error: 'Not Found' })
@@ -111,15 +130,10 @@ export async function getOsMapResource (req, res) {
   try {
     upstream = await fetchOsMapResource(path)
   } catch (error) {
-    logger.warn({ message: `OS maps proxy request failed: ${error.message}`, type: types.External })
-    const timedOut = error.name === 'TimeoutError'
-    return res.status(timedOut ? 504 : 502).set('Cache-Control', 'no-store').json({ error: 'Upstream request failed' })
+    return upstreamFailed(res, error)
   }
 
   const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
-  if (!upstream.ok) {
-    return res.status(upstream.status).set('Cache-Control', 'no-store').type(contentType).send(Buffer.from(await upstream.arrayBuffer()))
-  }
 
   if (contentType.includes('json')) {
     let body
@@ -127,13 +141,20 @@ export async function getOsMapResource (req, res) {
       body = await upstream.json()
     } catch (error) {
       logger.warn({ message: `OS maps proxy returned invalid JSON: ${error.message}`, type: types.External })
-      return res.status(502).set('Cache-Control', 'no-store').json({ error: 'Upstream returned invalid response' })
+      return res.status(upstream.ok ? 502 : upstream.status).json({ error: 'Upstream returned invalid response' })
     }
-    // JSON contains URLs built from the request host, so don't let it be cached.
-    return res.set('Cache-Control', 'no-store').json(rewriteOsUrls(body, osMapProxyBaseUrl(req)))
+    return res.status(upstream.status).json(upstream.ok ? rewriteOsUrls(body, osMapProxyBaseUrl()) : body)
   }
 
-  return res.set('Cache-Control', OS_MAP_CACHE_CONTROL).type(contentType).send(Buffer.from(await upstream.arrayBuffer()))
+  // The body is read under the same timeout as the request, so this can fail too.
+  let body
+  try {
+    body = Buffer.from(await upstream.arrayBuffer())
+  } catch (error) {
+    return upstreamFailed(res, error)
+  }
+  if (upstream.ok) res.set('Cache-Control', OS_MAP_CACHE_CONTROL)
+  return res.status(upstream.status).type(contentType).send(body)
 }
 
 router.get('/os/style.json', getOsMapStyle)

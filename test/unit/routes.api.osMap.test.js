@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import request from 'supertest'
 import apiRouter from '../../src/routes/api.js'
+import config from '../../config/index.js'
 import { resetOsAccessTokenCache } from '../../src/services/osMapService.js'
 
 const app = express()
 app.use('/api', apiRouter)
+
+const proxyBaseUrl = new URL('/api/os/maps/', process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).href
 
 const tokenResponse = () => ({
   ok: true,
@@ -46,25 +49,47 @@ describe('OS map routes', () => {
     })
 
     it('returns the OS style with OS URLs pointing at the proxy', async () => {
+      global.fetch.mockResolvedValueOnce(tokenResponse())
+
       const response = await request(app).get('/api/os/style.json').set('Sec-Fetch-Site', 'same-origin')
 
       expect(response.status).toBe(200)
       expect(response.headers['cache-control']).toBe('no-store')
-      const host = response.request.host
-      expect(response.body.sources.esri.url).toBe(`http://${host}/api/os/maps/vector/v1/vts`)
-      expect(response.body.glyphs).toBe(`http://${host}/api/os/maps/vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf`)
+      expect(response.body.sources.esri.url).toBe(`${proxyBaseUrl}vector/v1/vts`)
+      expect(response.body.glyphs).toBe(`${proxyBaseUrl}vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf`)
       expect(JSON.stringify(response.body)).not.toContain('api.os.uk')
+    })
+
+    it('builds proxy URLs from the configured URL, not the request host', async () => {
+      global.fetch.mockResolvedValueOnce(tokenResponse())
+
+      const response = await request(app)
+        .get('/api/os/style.json')
+        .set('Sec-Fetch-Site', 'same-origin')
+        .set('Host', 'internal-alb.example')
+
+      expect(response.body.sources.esri.url).toBe(`${proxyBaseUrl}vector/v1/vts`)
+    })
+
+    it('returns 503 when no OS token can be obtained, so the map falls back', async () => {
+      global.fetch.mockResolvedValueOnce({ ok: false, status: 401 })
+
+      const response = await request(app).get('/api/os/style.json').set('Sec-Fetch-Site', 'same-origin')
+
+      expect(response.status).toBe(503)
+      expect(response.headers['cache-control']).toBe('no-store')
     })
 
     it('rejects cross-site requests', async () => {
       const response = await request(app).get('/api/os/style.json').set('Sec-Fetch-Site', 'cross-site')
 
       expect(response.status).toBe(403)
+      expect(global.fetch).not.toHaveBeenCalled()
     })
   })
 
   describe('GET /api/os/maps/*', () => {
-    it('proxies a tile with the server token and caches it', async () => {
+    it('proxies a tile with the server token and caches it privately', async () => {
       global.fetch
         .mockResolvedValueOnce(tokenResponse())
         .mockResolvedValueOnce(upstreamResponse('tile-bytes', 'application/x-protobuf'))
@@ -80,7 +105,7 @@ describe('OS map routes', () => {
         })
 
       expect(response.status).toBe(200)
-      expect(response.headers['cache-control']).toBe('public, max-age=86400')
+      expect(response.headers['cache-control']).toBe('private, max-age=86400')
       expect(response.body.toString()).toBe('tile-bytes')
       const [url, options] = global.fetch.mock.calls[1]
       expect(url).toBe('https://api.os.uk/maps/vector/v1/vts/tile/12/1365/2045.pbf?srs=3857&key=null')
@@ -96,7 +121,7 @@ describe('OS map routes', () => {
 
       expect(response.status).toBe(200)
       expect(response.headers['cache-control']).toBe('no-store')
-      expect(response.body.tiles).toEqual([`http://${response.request.host}/api/os/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf`])
+      expect(response.body.tiles).toEqual([`${proxyBaseUrl}vector/v1/vts/tile/{z}/{y}/{x}.pbf`])
     })
 
     it('rejects paths outside the allowed list without calling OS', async () => {
@@ -110,6 +135,7 @@ describe('OS map routes', () => {
       const response = await request(app).get('/api/os/maps/vector/v1/vts').set('Sec-Fetch-Site', 'cross-site')
 
       expect(response.status).toBe(403)
+      expect(response.headers['cache-control']).toBe('no-store')
       expect(global.fetch).not.toHaveBeenCalled()
     })
 
@@ -138,6 +164,32 @@ describe('OS map routes', () => {
       const response = await request(app).get('/api/os/maps/vector/v1/vts/tile/1/1/1.pbf').set('Sec-Fetch-Site', 'same-origin')
 
       expect(response.status).toBe(404)
+      expect(response.headers['cache-control']).toBe('no-store')
+    })
+
+    it('passes non-JSON OS errors through without caching them', async () => {
+      global.fetch
+        .mockResolvedValueOnce(tokenResponse())
+        .mockResolvedValueOnce(upstreamResponse('denied', 'text/plain', 401))
+
+      const response = await request(app).get('/api/os/maps/vector/v1/vts/tile/1/1/1.pbf').set('Sec-Fetch-Site', 'same-origin')
+
+      expect(response.status).toBe(401)
+      expect(response.headers['cache-control']).toBe('no-store')
+      expect(response.text).toBe('denied')
+    })
+
+    it.each([
+      ['times out', Object.assign(new Error('timed out'), { name: 'TimeoutError' }), 504],
+      ['fails', new Error('socket hang up'), 502]
+    ])('responds when reading the upstream body %s', async (_, error, status) => {
+      global.fetch
+        .mockResolvedValueOnce(tokenResponse())
+        .mockResolvedValueOnce({ ...upstreamResponse('', 'application/x-protobuf'), arrayBuffer: () => Promise.reject(error) })
+
+      const response = await request(app).get('/api/os/maps/vector/v1/vts/tile/1/1/1.pbf').set('Sec-Fetch-Site', 'same-origin')
+
+      expect(response.status).toBe(status)
       expect(response.headers['cache-control']).toBe('no-store')
     })
   })
