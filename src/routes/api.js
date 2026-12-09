@@ -1,5 +1,4 @@
 import express from 'express'
-import config from '../../config/index.js'
 import { getRequestData } from '../services/asyncRequestApi.js'
 import { shouldShowColumnMapping } from '../services/columnMappingDecider.js'
 import { getBoundaryForLpa } from '../services/boundaryService.js'
@@ -16,6 +15,9 @@ import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 
 const OS_MAP_STYLE = JSON.parse(readFileSync(new URL('../assets/static/map-layers/OS_VTS_3857_Light.json', import.meta.url), 'utf8'))
+// OS URLs are rewritten to this root-relative path rather than an absolute URL,
+// so they always match the origin the page was loaded from. map.js resolves them
+// against window.location before MapLibre requests them.
 const OS_MAP_PROXY_PATH = '/api/os/maps/'
 // private: the same-origin check runs only here, so a shared cache must not
 // serve tiles to other sites.
@@ -82,10 +84,6 @@ router.get('/lpa-boundary/:boundaryId', async (req, res) => {
     .json(response)
 })
 
-// Built from the configured public URL, not the request's Host and protocol,
-// which a CDN or load balancer in front of the app may have changed.
-const osMapProxyBaseUrl = () => new URL(OS_MAP_PROXY_PATH, process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).href
-
 /**
  * The OS map style, with its OS URLs pointing at the proxy. Responds 204 when
  * OS credentials aren't configured, so the map uses its fallback style without
@@ -104,7 +102,7 @@ export async function getOsMapStyle (req, res) {
     logger.warn({ message: `OS token unavailable, maps will use the fallback basemap: ${error.message}`, type: types.External })
     return res.status(503).json({ error: 'OS maps unavailable' })
   }
-  return res.json(rewriteOsUrls(OS_MAP_STYLE, osMapProxyBaseUrl()))
+  return res.json(rewriteOsUrls(OS_MAP_STYLE, OS_MAP_PROXY_PATH))
 }
 
 const upstreamFailed = (res, error) => {
@@ -143,7 +141,7 @@ export async function getOsMapResource (req, res) {
       logger.warn({ message: `OS maps proxy returned invalid JSON: ${error.message}`, type: types.External })
       return res.status(upstream.ok ? 502 : upstream.status).json({ error: 'Upstream returned invalid response' })
     }
-    return res.status(upstream.status).json(upstream.ok ? rewriteOsUrls(body, osMapProxyBaseUrl()) : body)
+    return res.status(upstream.status).json(upstream.ok ? rewriteOsUrls(body, OS_MAP_PROXY_PATH) : body)
   }
 
   // The body is read under the same timeout as the request, so this can fail too.

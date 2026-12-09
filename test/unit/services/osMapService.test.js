@@ -10,6 +10,7 @@ import {
   warnIfOsMapNotConfigured
 } from '../../../src/services/osMapService.js'
 import logger from '../../../src/utils/logger.js'
+import config from '../../../config/index.js'
 
 const tokenResponse = (token = 'token-1', expiresIn = '299') => ({
   ok: true,
@@ -170,16 +171,23 @@ describe('osMapService', () => {
   })
 
   describe('isSameOriginRequest', () => {
+    const appOrigin = new URL(process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).origin
+
     it('trusts Sec-Fetch-Site when the browser sends it', () => {
       expect(isSameOriginRequest(fakeRequest({ 'sec-fetch-site': 'same-origin', host: 'a.example' }))).toBe(true)
       expect(isSameOriginRequest(fakeRequest({ 'sec-fetch-site': 'cross-site', host: 'a.example', origin: 'https://a.example' }))).toBe(false)
     })
 
-    it('falls back to comparing Origin or Referer with the host', () => {
-      expect(isSameOriginRequest(fakeRequest({ host: 'a.example', origin: 'https://a.example' }))).toBe(true)
-      expect(isSameOriginRequest(fakeRequest({ host: 'a.example', referer: 'https://a.example/page' }))).toBe(true)
-      expect(isSameOriginRequest(fakeRequest({ host: 'a.example', origin: 'https://evil.example' }))).toBe(false)
-      expect(isSameOriginRequest(fakeRequest({ host: 'a.example', origin: 'not a url' }))).toBe(false)
+    it('falls back to comparing Origin or Referer with the configured origin', () => {
+      expect(isSameOriginRequest(fakeRequest({ origin: appOrigin }))).toBe(true)
+      expect(isSameOriginRequest(fakeRequest({ referer: `${appOrigin}/page` }))).toBe(true)
+      expect(isSameOriginRequest(fakeRequest({ origin: 'https://evil.example' }))).toBe(false)
+      expect(isSameOriginRequest(fakeRequest({ origin: 'not a url' }))).toBe(false)
+    })
+
+    it('ignores the request Host, which a CDN or load balancer may have changed', () => {
+      expect(isSameOriginRequest(fakeRequest({ host: 'internal-alb.example', origin: appOrigin }))).toBe(true)
+      expect(isSameOriginRequest(fakeRequest({ host: 'evil.example', origin: 'https://evil.example' }))).toBe(false)
     })
 
     it('rejects requests with no origin information', () => {

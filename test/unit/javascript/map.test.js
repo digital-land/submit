@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext, getMapStyle, fallbackMapStyle } from '../../../src/assets/js/map'
+import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext, getMapStyle, fallbackMapStyle, resolveOsProxyUrl } from '../../../src/assets/js/map'
 import parse from 'wellknown'
 import * as maplibregl from 'maplibre-gl'
 
@@ -33,6 +33,27 @@ vi.mock('wellknown', () => ({
 }))
 
 describe('map.js', () => {
+  describe('resolveOsProxyUrl', () => {
+    beforeEach(() => {
+      global.window = { location: { origin: 'http://127.0.0.1:5000' } }
+    })
+
+    afterEach(() => {
+      delete global.window
+    })
+
+    it('resolves OS proxy paths against the page origin', () => {
+      expect(resolveOsProxyUrl('/api/os/maps/vector/v1/vts/tile/7/42/63.pbf')).toEqual({
+        url: 'http://127.0.0.1:5000/api/os/maps/vector/v1/vts/tile/7/42/63.pbf'
+      })
+    })
+
+    it('leaves other URLs alone', () => {
+      expect(resolveOsProxyUrl('https://api.maptiler.com/maps/basic-v2/style.json')).toBeUndefined()
+      expect(resolveOsProxyUrl('/public/static/other.json')).toBeUndefined()
+    })
+  })
+
   describe('getMapStyle', () => {
     it('uses the OS style when the server provides one', async () => {
       const style = { version: 8, sources: {}, layers: [] }

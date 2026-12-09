@@ -6,6 +6,7 @@
  * Without them the map uses its fallback style.
  */
 
+import config from '../../config/index.js'
 import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 
@@ -136,7 +137,8 @@ export const rewriteOsUrls = (value, proxyBaseUrl) => {
 /**
  * Only our own map pages should be able to use the proxy. Browsers set
  * Sec-Fetch-Site and page JavaScript can't change it. For browsers that don't
- * send it, compare the Origin or Referer host with the request host.
+ * send it, compare the Origin or Referer origin with the configured public
+ * origin, not the request's Host, which a CDN or load balancer may have changed.
  *
  * @param {import('express').Request} req
  * @returns {boolean}
@@ -145,12 +147,12 @@ export const isSameOriginRequest = (req) => {
   const secFetchSite = req.get('sec-fetch-site')
   if (secFetchSite !== undefined) return secFetchSite === 'same-origin'
 
-  const host = req.get('host')
+  const appOrigin = new URL(process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).origin
   for (const header of ['origin', 'referer']) {
     const value = req.get(header)
     if (value) {
       try {
-        return Boolean(host) && new URL(value).host === host
+        return new URL(value).origin === appOrigin
       } catch {
         return false
       }

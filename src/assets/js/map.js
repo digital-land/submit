@@ -16,8 +16,8 @@ const pointOpacity = 0.8
 const pointRadius = 5
 const pointColor = '#008'
 const popupMaxListLength = 10
-// Served by this app with OS URLs pointing at its OS proxy, or 204 when OS isn't configured.
 const osMapStyleUrl = '/api/os/style.json'
+const osMapProxyPath = '/api/os/maps/'
 export const fallbackMapStyle = 'https://api.maptiler.com/maps/basic-v2/style.json?key=ncAXR9XEn7JgHBLguAUw'
 
 /**
@@ -54,7 +54,8 @@ export class Map {
       style: this.opts.style ?? fallbackMapStyle,
       zoom: 11,
       center: [-0.1298779, 51.4959698],
-      interactive: this.opts.interactive ?? true
+      interactive: this.opts.interactive ?? true,
+      transformRequest: resolveOsProxyUrl
     })
 
     // Add map controls
@@ -473,6 +474,19 @@ export const getMapStyle = async () => {
     console.warn('Could not load the OS map style, using the fallback', error.message)
   }
   return fallbackMapStyle
+}
+
+/**
+ * MapLibre transformRequest: the OS style and TileJSON point at this app's OS
+ * proxy by root-relative path, so resolve them against the page's own origin.
+ * Requests to the proxy then always count as same-origin, whatever host the
+ * page was opened on.
+ *
+ * @param {string} url
+ * @returns {{url: string}|undefined}
+ */
+export const resolveOsProxyUrl = (url) => {
+  if (url.startsWith(osMapProxyPath)) return { url: new URL(url, window.location.origin).href }
 }
 
 export const createMapFromServerContext = async () => {

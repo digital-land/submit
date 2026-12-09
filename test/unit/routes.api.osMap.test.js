@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import request from 'supertest'
 import apiRouter from '../../src/routes/api.js'
-import config from '../../config/index.js'
 import { resetOsAccessTokenCache } from '../../src/services/osMapService.js'
 
 const app = express()
 app.use('/api', apiRouter)
 
-const proxyBaseUrl = new URL('/api/os/maps/', process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).href
+const proxyBaseUrl = '/api/os/maps/'
 
 const tokenResponse = () => ({
   ok: true,
@@ -60,7 +59,7 @@ describe('OS map routes', () => {
       expect(JSON.stringify(response.body)).not.toContain('api.os.uk')
     })
 
-    it('builds proxy URLs from the configured URL, not the request host', async () => {
+    it('points OS URLs at the proxy by root-relative path, whatever the request host', async () => {
       global.fetch.mockResolvedValueOnce(tokenResponse())
 
       const response = await request(app)
