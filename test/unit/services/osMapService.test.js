@@ -33,22 +33,15 @@ describe('osMapService', () => {
   })
 
   describe('warnIfOsMapNotConfigured', () => {
-    it('warns when the API key is missing', () => {
-      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
-      vi.stubEnv('OS_API_KEY', '')
-
-      warnIfOsMapNotConfigured()
-
-      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('fallback basemap') }))
-      warnSpy.mockRestore()
-    })
-
-    it('stays quiet when the API key is set', () => {
+    it('warns only when the API key is missing', () => {
       const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
 
       warnIfOsMapNotConfigured()
-
       expect(warnSpy).not.toHaveBeenCalled()
+
+      vi.stubEnv('OS_API_KEY', '')
+      warnIfOsMapNotConfigured()
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('fallback basemap') }))
       warnSpy.mockRestore()
     })
   })
@@ -119,19 +112,13 @@ describe('osMapService', () => {
       expect(isSameOriginRequest(fakeRequest({ 'sec-fetch-site': 'cross-site', host: 'a.example', origin: 'https://a.example' }))).toBe(false)
     })
 
-    it('falls back to comparing Origin or Referer with the configured origin', () => {
+    it('otherwise compares Origin or Referer with the configured origin, not the request Host', () => {
       expect(isSameOriginRequest(fakeRequest({ origin: appOrigin }))).toBe(true)
       expect(isSameOriginRequest(fakeRequest({ referer: `${appOrigin}/page` }))).toBe(true)
-      expect(isSameOriginRequest(fakeRequest({ origin: 'https://evil.example' }))).toBe(false)
-      expect(isSameOriginRequest(fakeRequest({ origin: 'not a url' }))).toBe(false)
-    })
-
-    it('ignores the request Host, which a CDN or load balancer may have changed', () => {
+      // A CDN or load balancer may have changed the Host
       expect(isSameOriginRequest(fakeRequest({ host: 'internal-alb.example', origin: appOrigin }))).toBe(true)
       expect(isSameOriginRequest(fakeRequest({ host: 'evil.example', origin: 'https://evil.example' }))).toBe(false)
-    })
-
-    it('rejects requests with no origin information', () => {
+      expect(isSameOriginRequest(fakeRequest({ origin: 'not a url' }))).toBe(false)
       expect(isSameOriginRequest(fakeRequest({ host: 'a.example' }))).toBe(false)
     })
   })

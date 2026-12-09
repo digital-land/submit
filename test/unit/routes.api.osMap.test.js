@@ -38,23 +38,17 @@ describe('OS map routes', () => {
       expect(response.status).toBe(204)
     })
 
-    it('returns the OS style with OS URLs pointing at the proxy', async () => {
-      const response = await request(app).get('/api/os/style.json').set('Sec-Fetch-Site', 'same-origin')
+    it('returns the OS style with OS URLs pointing at the proxy by root-relative path, whatever the request host', async () => {
+      const response = await request(app)
+        .get('/api/os/style.json')
+        .set('Sec-Fetch-Site', 'same-origin')
+        .set('Host', 'internal-alb.example')
 
       expect(response.status).toBe(200)
       expect(response.headers['cache-control']).toBe('no-store')
       expect(response.body.sources.esri.url).toBe(`${proxyBaseUrl}vector/v1/vts`)
       expect(response.body.glyphs).toBe(`${proxyBaseUrl}vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf`)
       expect(JSON.stringify(response.body)).not.toContain('api.os.uk')
-    })
-
-    it('points OS URLs at the proxy by root-relative path, whatever the request host', async () => {
-      const response = await request(app)
-        .get('/api/os/style.json')
-        .set('Sec-Fetch-Site', 'same-origin')
-        .set('Host', 'internal-alb.example')
-
-      expect(response.body.sources.esri.url).toBe(`${proxyBaseUrl}vector/v1/vts`)
     })
 
     it('rejects cross-site requests', async () => {

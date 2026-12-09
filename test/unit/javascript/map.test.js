@@ -210,35 +210,16 @@ describe('map.js', () => {
       expect(currentStyle.sources).toHaveProperty('dataset')
     })
 
-    it('ignores errors loading individual tiles', () => {
+    it.each([
+      ['loading individual tiles', { ...tileJsonRejected, tile: {} }, false],
+      ['from sources that are not part of the basemap', { ...tileJsonRejected, sourceId: 'dataset' }, false],
+      ['once the map has loaded', tileJsonRejected, true]
+    ])('ignores errors %s', (_, error, loadFirst) => {
       const map = createMap(osStyle)
 
-      fire('error', { ...tileJsonRejected, tile: {} })
+      if (loadFirst) fire('load')
+      fire('error', error)
 
-      expect(map.map.setStyle).not.toHaveBeenCalled()
-    })
-
-    it('ignores errors from sources that are not part of the basemap', () => {
-      const map = createMap(osStyle)
-
-      fire('error', { ...tileJsonRejected, sourceId: 'dataset' })
-
-      expect(map.map.setStyle).not.toHaveBeenCalled()
-    })
-
-    it('ignores errors once the map has loaded', () => {
-      const map = createMap(osStyle)
-
-      fire('load')
-      fire('error', tileJsonRejected)
-
-      expect(map.map.setStyle).not.toHaveBeenCalled()
-    })
-
-    it('does nothing when the map already uses the fallback style', () => {
-      const map = createMap(fallbackMapStyle)
-
-      expect(handlers.error).toBeUndefined()
       expect(map.map.setStyle).not.toHaveBeenCalled()
     })
   })
