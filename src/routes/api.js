@@ -123,6 +123,14 @@ export async function getOsMapResource (req, res) {
     return upstreamFailed(res, error)
   }
 
+  // OS error bodies can echo the request URL, which carries the key, so they
+  // are never passed on.
+  if (!upstream.ok) {
+    upstream.body?.cancel().catch(() => {})
+    logger.warn({ message: `OS maps proxy got status ${upstream.status} for ${path}`, type: types.External })
+    return res.status(upstream.status).json({ error: 'Upstream request failed' })
+  }
+
   const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
 
   if (contentType.includes('json')) {
@@ -131,9 +139,9 @@ export async function getOsMapResource (req, res) {
       body = await upstream.json()
     } catch (error) {
       logger.warn({ message: `OS maps proxy returned invalid JSON: ${error.message}`, type: types.External })
-      return res.status(upstream.ok ? 502 : upstream.status).json({ error: 'Upstream returned invalid response' })
+      return res.status(502).json({ error: 'Upstream returned invalid response' })
     }
-    return res.status(upstream.status).json(upstream.ok ? rewriteOsUrls(body, OS_MAP_PROXY_PATH) : body)
+    return res.json(rewriteOsUrls(body, OS_MAP_PROXY_PATH))
   }
 
   // The body is read under the same timeout as the request, so this can fail too.
@@ -143,7 +151,7 @@ export async function getOsMapResource (req, res) {
   } catch (error) {
     return upstreamFailed(res, error)
   }
-  if (upstream.ok) res.set('Cache-Control', OS_MAP_CACHE_CONTROL)
+  res.set('Cache-Control', OS_MAP_CACHE_CONTROL)
   return res.status(upstream.status).type(contentType).send(body)
 }
 

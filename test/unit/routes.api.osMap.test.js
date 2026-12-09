@@ -121,23 +121,18 @@ describe('OS map routes', () => {
       expect(global.fetch).not.toHaveBeenCalled()
     })
 
-    it('passes OS errors through without caching them', async () => {
-      global.fetch.mockResolvedValueOnce(upstreamResponse('{"error":"not found"}', 'application/json', 404))
+    it.each([
+      ['JSON', '{"fault":"Invalid key in https://api.os.uk/maps/vector/v1/vts?key=test-key"}', 'application/json', 401],
+      ['HTML', '<p>Not found: /maps/vector/v1/vts/tile/1/1/1.pbf?key=test-key</p>', 'text/html', 404]
+    ])('passes on the status of %s OS errors but not their body, and does not cache them', async (_, body, contentType, status) => {
+      global.fetch.mockResolvedValueOnce(upstreamResponse(body, contentType, status))
 
       const response = await request(app).get('/api/os/maps/vector/v1/vts/tile/1/1/1.pbf').set('Sec-Fetch-Site', 'same-origin')
 
-      expect(response.status).toBe(404)
+      expect(response.status).toBe(status)
       expect(response.headers['cache-control']).toBe('no-store')
-    })
-
-    it('passes non-JSON OS errors through without caching them', async () => {
-      global.fetch.mockResolvedValueOnce(upstreamResponse('denied', 'text/plain', 401))
-
-      const response = await request(app).get('/api/os/maps/vector/v1/vts/tile/1/1/1.pbf').set('Sec-Fetch-Site', 'same-origin')
-
-      expect(response.status).toBe(401)
-      expect(response.headers['cache-control']).toBe('no-store')
-      expect(response.text).toBe('denied')
+      expect(response.body).toEqual({ error: 'Upstream request failed' })
+      expect(response.text).not.toContain('test-key')
     })
 
     it.each([
