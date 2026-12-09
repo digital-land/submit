@@ -5,7 +5,6 @@ import { getBoundaryForLpa } from '../services/boundaryService.js'
 import { readFileSync } from 'node:fs'
 import {
   fetchOsMapResource,
-  getOsAccessToken,
   isAllowedOsMapPath,
   isOsMapConfigured,
   isSameOriginRequest,
@@ -86,22 +85,15 @@ router.get('/lpa-boundary/:boundaryId', async (req, res) => {
 
 /**
  * The OS map style, with its OS URLs pointing at the proxy. Responds 204 when
- * OS credentials aren't configured, so the map uses its fallback style without
- * logging an error, and 503 when no OS token can be obtained, so the map falls
- * back instead of loading a style whose tiles would all fail.
+ * the OS API key isn't configured, so the map uses its fallback style without
+ * logging an error.
  *
  * @route GET /os/style.json
  */
-export async function getOsMapStyle (req, res) {
+export function getOsMapStyle (req, res) {
   res.set('Cache-Control', 'no-store')
   if (!isOsMapConfigured()) return res.status(204).end()
   if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Forbidden' })
-  try {
-    await getOsAccessToken()
-  } catch (error) {
-    logger.warn({ message: `OS token unavailable, maps will use the fallback basemap: ${error.message}`, type: types.External })
-    return res.status(503).json({ error: 'OS maps unavailable' })
-  }
   return res.json(rewriteOsUrls(OS_MAP_STYLE, OS_MAP_PROXY_PATH))
 }
 

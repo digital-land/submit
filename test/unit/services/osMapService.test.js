@@ -1,22 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   fetchOsMapResource,
-  getOsAccessToken,
   isAllowedOsMapPath,
   isOsMapConfigured,
   isSameOriginRequest,
-  resetOsAccessTokenCache,
   rewriteOsUrls,
   warnIfOsMapNotConfigured
 } from '../../../src/services/osMapService.js'
 import logger from '../../../src/utils/logger.js'
 import config from '../../../config/index.js'
-
-const tokenResponse = (token = 'token-1', expiresIn = '299') => ({
-  ok: true,
-  status: 200,
-  json: () => Promise.resolve({ access_token: token, expires_in: expiresIn, token_type: 'Bearer' })
-})
 
 const fakeRequest = (headers) => ({
   get: (name) => headers[name.toLowerCase()]
@@ -25,28 +17,25 @@ const fakeRequest = (headers) => ({
 describe('osMapService', () => {
   beforeEach(() => {
     global.fetch = vi.fn()
-    vi.stubEnv('OS_CLIENT_KEY', 'test-key')
-    vi.stubEnv('OS_CLIENT_SECRET', 'test-secret')
-    resetOsAccessTokenCache()
+    vi.stubEnv('OS_API_KEY', 'test-key')
   })
 
   afterEach(() => {
     vi.unstubAllEnvs()
-    vi.useRealTimers()
   })
 
   describe('isOsMapConfigured', () => {
-    it('is true only when both credentials are set', () => {
+    it('is true only when the API key is set', () => {
       expect(isOsMapConfigured()).toBe(true)
-      vi.stubEnv('OS_CLIENT_SECRET', '')
+      vi.stubEnv('OS_API_KEY', '')
       expect(isOsMapConfigured()).toBe(false)
     })
   })
 
   describe('warnIfOsMapNotConfigured', () => {
-    it('warns when credentials are missing', () => {
+    it('warns when the API key is missing', () => {
       const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
-      vi.stubEnv('OS_CLIENT_KEY', '')
+      vi.stubEnv('OS_API_KEY', '')
 
       warnIfOsMapNotConfigured()
 
@@ -54,7 +43,7 @@ describe('osMapService', () => {
       warnSpy.mockRestore()
     })
 
-    it('stays quiet when credentials are set', () => {
+    it('stays quiet when the API key is set', () => {
       const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
 
       warnIfOsMapNotConfigured()
@@ -89,74 +78,26 @@ describe('osMapService', () => {
     })
   })
 
-  describe('getOsAccessToken', () => {
-    it('requests a token with the client credentials', async () => {
-      global.fetch.mockResolvedValueOnce(tokenResponse())
-
-      expect(await getOsAccessToken()).toBe('token-1')
-
-      const [url, options] = global.fetch.mock.calls[0]
-      expect(url).toBe('https://api.os.uk/oauth2/token/v1')
-      expect(options.method).toBe('POST')
-      expect(options.body).toBe('grant_type=client_credentials')
-      expect(options.headers.Authorization).toBe(`Basic ${Buffer.from('test-key:test-secret').toString('base64')}`)
-    })
-
-    it('reuses the token until it is close to expiry', async () => {
-      vi.useFakeTimers()
-      global.fetch.mockResolvedValueOnce(tokenResponse('token-1', '300')).mockResolvedValueOnce(tokenResponse('token-2', '300'))
-
-      expect(await getOsAccessToken()).toBe('token-1')
-      vi.advanceTimersByTime(260 * 1000)
-      expect(await getOsAccessToken()).toBe('token-1')
-      vi.advanceTimersByTime(20 * 1000)
-      expect(await getOsAccessToken()).toBe('token-2')
-      expect(global.fetch).toHaveBeenCalledTimes(2)
-    })
-
-    it('shares one request between concurrent callers', async () => {
-      global.fetch.mockResolvedValueOnce(tokenResponse())
-
-      const tokens = await Promise.all([getOsAccessToken(), getOsAccessToken(), getOsAccessToken()])
-
-      expect(tokens).toEqual(['token-1', 'token-1', 'token-1'])
-      expect(global.fetch).toHaveBeenCalledTimes(1)
-    })
-
-    it('throws when OS rejects the request, and tries again next time', async () => {
-      global.fetch.mockResolvedValueOnce({ ok: false, status: 401 }).mockResolvedValueOnce(tokenResponse())
-
-      await expect(getOsAccessToken()).rejects.toThrow('OS token request failed with status 401')
-      expect(await getOsAccessToken()).toBe('token-1')
-    })
-
-    it('throws when the token response is invalid', async () => {
-      global.fetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ access_token: 'x' }) })
-
-      await expect(getOsAccessToken()).rejects.toThrow('OS token response was invalid')
-    })
-  })
-
   describe('fetchOsMapResource', () => {
-    it('requests the OS resource with the token and fixed parameters', async () => {
+    it('requests the OS resource with the API key and fixed parameters', async () => {
       const upstream = { ok: true }
-      global.fetch.mockResolvedValueOnce(tokenResponse()).mockResolvedValueOnce(upstream)
+      global.fetch.mockResolvedValueOnce(upstream)
 
       expect(await fetchOsMapResource('vector/v1/vts/resources/fonts/Arial Bold,Arial Unicode/0-255.pbf')).toBe(upstream)
 
-      const [url, options] = global.fetch.mock.calls[1]
-      expect(url).toBe('https://api.os.uk/maps/vector/v1/vts/resources/fonts/Arial%20Bold,Arial%20Unicode/0-255.pbf?srs=3857&key=null')
-      expect(options.headers.Authorization).toBe('Bearer token-1')
+      const [url, options] = global.fetch.mock.calls[0]
+      expect(url).toBe('https://api.os.uk/maps/vector/v1/vts/resources/fonts/Arial%20Bold,Arial%20Unicode/0-255.pbf?srs=3857&key=test-key')
+      expect(options.headers).toBeUndefined()
     })
   })
 
   describe('rewriteOsUrls', () => {
-    it('points OS maps URLs at the proxy and leaves others alone', () => {
+    it('points OS maps URLs at the proxy without their query strings, and leaves others alone', () => {
       const style = {
         sprite: 'https://raw.githubusercontent.com/sprite',
         glyphs: 'https://api.os.uk/maps/vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf',
         sources: { esri: { url: 'https://api.os.uk/maps/vector/v1/vts' } },
-        tiles: ['https://api.os.uk/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf?srs=3857'],
+        tiles: ['https://api.os.uk/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf?srs=3857&key=secret'],
         minzoom: 0
       }
 
@@ -164,7 +105,7 @@ describe('osMapService', () => {
         sprite: 'https://raw.githubusercontent.com/sprite',
         glyphs: 'https://provide.example/api/os/maps/vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf',
         sources: { esri: { url: 'https://provide.example/api/os/maps/vector/v1/vts' } },
-        tiles: ['https://provide.example/api/os/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf?srs=3857'],
+        tiles: ['https://provide.example/api/os/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf'],
         minzoom: 0
       })
     })
