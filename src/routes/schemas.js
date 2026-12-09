@@ -223,11 +223,13 @@ export const OrgDatasetOverview = v.strictObject({
   organisation: OrgField,
   dataset: DatasetNameField,
   showMap: v.boolean(),
+  mapTilesUrl: v.optional(NonEmptyString),
   authority: v.string(),
   taskCount: Integer,
   alternateSources: v.optional(v.array(v.strictObject({ name: NonEmptyString }))),
   stats: v.strictObject({
     numberOfRecords: Integer,
+    numberOfRecordsIsCapped: v.optional(v.boolean()),
     endpoints: v.array(v.strictObject({
       name: v.string(),
       documentation_url: v.nullish(v.string()),

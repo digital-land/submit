@@ -1671,6 +1671,17 @@ describe('preventIndexing middleware', () => {
       expect(platformApi.fetchEntities).toHaveBeenCalledTimes(1)
     })
 
+    it('records when the platform API count stopped at its cap', async () => {
+      platformApi.fetchEntities.mockResolvedValueOnce({
+        data: { count: 10000, count_is_capped: true },
+        formattedData: [{ entity: '1' }]
+      })
+
+      await prepareAuthority(req, res, next)
+
+      expect(req.entityCount).toEqual({ entity_count: 10000, count_is_capped: true })
+    })
+
     it('sets req.authority to "some" when no authoritative but some quality entities exist', async () => {
       platformApi.fetchEntities.mockResolvedValueOnce({ formattedData: [] }) // authoritative query returns empty
       platformApi.fetchAllEntities.mockResolvedValueOnce({ formattedData: [{ entity: '2', name: 'Some Quality Entity' }] }) // some query returns data

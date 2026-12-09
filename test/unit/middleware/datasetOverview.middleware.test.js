@@ -50,6 +50,7 @@ describe('Dataset Overview Middleware', () => {
         taskCount: 3, // 1 issue + 1 endpoint error + 1 failed 'out of bound' expectation
         stats: {
           numberOfRecords: 10,
+          numberOfRecordsIsCapped: false,
           endpoints: [
             { name: 'Endpoint URL 0', endpoint: 'endpoint1', endpoint_url: 'endpoint1', documentation_url: 'doc-url1', error: undefined, lastAccessed: 'LA1', lastUpdated: '2023-01-01', entryDate: '2024-02-01' },
             { name: 'Endpoint URL 1', endpoint: 'endpoint2', endpoint_url: 'endpoint2', documentation_url: 'doc-url2', error: { code: 404, exception: 'exception' }, lastAccessed: 'LA2', lastUpdated: '2023-01-02', entryDate: '2023-01-01' }
@@ -57,6 +58,33 @@ describe('Dataset Overview Middleware', () => {
         },
         notice: undefined
       })
+    })
+
+    it('should add a vector tile URL for geography datasets', () => {
+      const reqWithResults = {
+        ...req,
+        dataset: { ...req.dataset, typology: 'geography' },
+        orgInfo: { name: 'mock-org', entity: 'mock-entity' },
+        entityCount: { entity_count: 10 },
+        sources: [],
+        authority: ''
+      }
+      prepareDatasetOverviewTemplateParams(reqWithResults, res, () => {})
+      expect(reqWithResults.templateParams.showMap).toBe(true)
+      expect(reqWithResults.templateParams.mapTilesUrl).toBe('https://tiles.planning.data.gov.uk/mock-dataset/{z}/{x}/{y}.pbf')
+    })
+
+    it('should flag a record count that hit the platform API cap', () => {
+      const reqWithResults = {
+        ...req,
+        orgInfo: { name: 'mock-org', entity: 'mock-entity' },
+        entityCount: { entity_count: 10000, count_is_capped: true },
+        sources: [],
+        authority: 'authoritative'
+      }
+      prepareDatasetOverviewTemplateParams(reqWithResults, res, () => {})
+      expect(reqWithResults.templateParams.stats.numberOfRecords).toBe(10000)
+      expect(reqWithResults.templateParams.stats.numberOfRecordsIsCapped).toBe(true)
     })
   })
 

@@ -28,6 +28,15 @@ const statusToTagClassMapping = {
   Live: 'govuk-tag--green'
 }
 
+/**
+ * Formats a number with thousands separators, e.g. 10000 → "10,000".
+ * Returns anything that isn't a finite number unchanged.
+ */
+export function formatNumber (value) {
+  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return Number.isFinite(number) ? number.toLocaleString('en-GB') : value
+}
+
 export function statusToTagClass (status) {
   console.assert(status in statusToTagClassMapping, `statusToTagClass: unknown status ${status}`)
   return statusToTagClassMapping[status]
@@ -56,6 +65,7 @@ const addFilters = (nunjucksEnv) => {
   nunjucksEnv.addFilter('isFeatureEnabled', isFeatureEnabled)
   nunjucksEnv.addFilter('getNavigationLinks', getNavigationLinks)
   nunjucksEnv.addFilter('jsonScript', jsonScript)
+  nunjucksEnv.addFilter('formatNumber', formatNumber)
   // Returns the value only if it is an absolute http(s) URL, otherwise null. Use before putting data in an href.
   nunjucksEnv.addFilter('httpUrl', httpUrlOrNull)
 }

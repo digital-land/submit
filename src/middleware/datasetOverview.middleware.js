@@ -222,6 +222,11 @@ export const prepareDatasetOverviewTemplateParams = (req, res, next) => {
     : ''
   const downloadUrl = config.downloadUrl + `/${encodeURIComponent(dataset.dataset)}.csv?organisation-entity=${encodeURIComponent(orgInfo.entity)}&quality=${encodeURIComponent(authority)}${fieldsParams ? '&' + fieldsParams : ''}`
 
+  // Vector tiles hold every organisation's records, so the map filters them to this organisation.
+  const mapTilesUrl = showMap
+    ? `${config.tilesUrl.trim()}/${encodeURIComponent(dataset.dataset)}/{z}/{x}/{y}.pbf`
+    : undefined
+
   const planningGroupProvisions = provisions.length > 1
     ? provisions.filter(p => p.organisation !== req.params.lpa)
     : []
@@ -230,6 +235,7 @@ export const prepareDatasetOverviewTemplateParams = (req, res, next) => {
     downloadUrl,
     authority,
     showMap,
+    mapTilesUrl,
     organisation: orgInfo,
     dataset,
     taskCount,
@@ -238,6 +244,8 @@ export const prepareDatasetOverviewTemplateParams = (req, res, next) => {
     parentGroup,
     stats: {
       numberOfRecords: entityCount.entity_count,
+      // The platform API stops counting at its cap, so the count is a lower bound.
+      numberOfRecordsIsCapped: Boolean(entityCount.count_is_capped),
       endpoints
     },
     notice
