@@ -16,6 +16,8 @@ const pointOpacity = 0.8
 const pointRadius = 5
 const pointColor = '#008'
 const popupMaxListLength = 10
+const vectorTileMinZoom = 8
+const vectorTileMaxZoom = 15
 const osMapStyleUrl = '/api/os/style.json'
 const osMapProxyPath = '/api/os/maps/'
 export const fallbackMapStyle = 'https://api.maptiler.com/maps/basic-v2/style.json?key=ncAXR9XEn7JgHBLguAUw'
@@ -42,6 +44,13 @@ export const fallbackMapStyle = 'https://api.maptiler.com/maps/basic-v2/style.js
  * @property {boolean} [wktFormat] - Optional - Indicates whether the data is in WKT format. Default is false.
  * @property {boolean} [limitMaxZoom] - Optional - Indicates whether to limit the maximum zoom level when fitting bounds. Default is false.
  * @property {number[]} [boundingBox] - Optional - The bounding box coordinates [minX, minY, maxX, maxY] to set the initial view of the map.
+ * @property {VectorTilesOptions} [vectorTiles] - Optional - Draw a dataset's vector tiles instead of `data`.
+ */
+/**
+ * @typedef {Object} VectorTilesOptions
+ * @property {string} url - Tile URL template with {z}, {x} and {y}.
+ * @property {string} sourceLayer - The layer in the tiles, which is the dataset name.
+ * @property {Array} filter - MapLibre expression for the features to show.
  */
 export class Map {
   constructor (opts) {
@@ -67,7 +76,8 @@ export class Map {
       this.setFirstMapLayerId()
 
       if (this.opts.boundaryGeoJsonUrl) this.addBoundaryGeoJsonToMap(this.opts.boundaryGeoJsonUrl)
-      if (opts.wktFormat) this.addWktDataToMap(this.opts.data)
+      if (opts.vectorTiles) this.addVectorTilesToMap(opts.vectorTiles)
+      else if (opts.wktFormat) this.addWktDataToMap(this.opts.data)
       else await this.addGeoJsonUrlsToMap(this.opts.data)
 
       // Move the map to the bounding box
@@ -199,6 +209,49 @@ export class Map {
     if (!this.bbox || this.bbox.length === 0) {
       this.bbox = calculateBoundingBoxFromGeometries(geometries.map(g => g.coordinates))
     }
+  }
+
+  /**
+   * Adds a dataset's vector tiles, showing only the features that match the filter.
+   * Layer ids start with "geometry-" so the popup picks them up.
+   *
+   * @param {VectorTilesOptions} vectorTiles
+   */
+  addVectorTilesToMap ({ url, sourceLayer, filter }) {
+    const name = 'geometry-tiles'
+    this.map.addSource(name, {
+      type: 'vector',
+      tiles: [url],
+      minzoom: vectorTileMinZoom,
+      maxzoom: vectorTileMaxZoom
+    })
+
+    const withType = (types) => ['all', ['match', ['geometry-type'], types, true, false], filter]
+    const common = { source: name, 'source-layer': sourceLayer, minzoom: vectorTileMinZoom }
+
+    this.map.addLayer({
+      ...common,
+      id: name,
+      type: 'fill',
+      paint: { 'fill-color': fillColor, 'fill-opacity': fillOpacity },
+      filter: withType(['Polygon', 'MultiPolygon'])
+    }, this.firstMapLayerId)
+
+    this.map.addLayer({
+      ...common,
+      id: `${name}-point`,
+      type: 'circle',
+      paint: { 'circle-radius': pointRadius, 'circle-color': pointColor, 'circle-opacity': pointOpacity },
+      filter: withType(['Point', 'MultiPoint'])
+    }, this.firstMapLayerId)
+
+    this.map.addLayer({
+      ...common,
+      id: `${name}-border`,
+      type: 'line',
+      paint: { 'line-color': lineColor, 'line-width': 1 },
+      filter: withType(['Polygon', 'MultiPolygon'])
+    }, this.firstMapLayerId)
   }
 
   async addGeoJsonUrlsToMap (geoJsonUrls) {
@@ -442,37 +495,19 @@ export function referencePopup ({ dataset, reference, name }) {
 }
 
 /**
- * @param {string} geoJsonUrl
- * @returns {Promise<string[]>}
+ * A MapLibre filter for one organisation's features in a dataset's vector tiles,
+ * and for the quality the page shows when it is 'some' or 'authoritative'.
+ *
+ * @param {string|number} organisationEntity
+ * @param {string} [authority] '', 'some' or 'authoritative'
+ * @returns {Array} MapLibre expression
  */
-export const generatePaginatedGeoJsonLinks = async (geoJsonUrl) => {
-  const geoJsonLinks = [geoJsonUrl]
-  const initialResponse = await fetch(geoJsonUrl)
-  const initialData = await initialResponse.json()
-
-  // return if no pagination is needed
-  if (!initialData.links || !initialData.links.last) {
-    return geoJsonLinks
+export const organisationTileFilter = (organisationEntity, authority) => {
+  const filter = ['all', ['==', ['to-string', ['get', 'organisation-entity']], String(organisationEntity)]]
+  if (authority === 'some' || authority === 'authoritative') {
+    filter.push(['==', ['get', 'quality'], authority])
   }
-
-  const lastLink = new URL(initialData.links.last)
-  const limit = parseInt(lastLink.searchParams.get('limit'))
-  const lastOffset = parseInt(lastLink.searchParams.get('offset'))
-
-  if (!limit || !lastOffset) {
-    console.error('Invalid pagination links', lastLink)
-    return geoJsonLinks
-  }
-
-  // create a loop to generate the links
-  for (let offset = limit; offset <= lastOffset; offset += limit) {
-    const newLink = new URL(geoJsonUrl)
-    newLink.searchParams.set('offset', `${offset}`)
-
-    geoJsonLinks.push(newLink.toString())
-  }
-
-  return geoJsonLinks
+  return filter
 }
 
 export const generateBoundingBox = async (boundaryGeoJsonUrl) => {
@@ -512,30 +547,33 @@ export const resolveOsProxyUrl = (url) => {
 }
 
 export const createMapFromServerContext = async () => {
-  const { containerId, geometries, mapType, geoJsonUrl, boundaryGeoJsonUrl, authority } = window.serverContext
+  const { containerId, geometries, mapType, mapTilesUrl, dataset, organisationEntity, boundaryGeoJsonUrl, authority } = window.serverContext
   const options = {
     containerId,
     data: geometries,
     boundaryGeoJsonUrl,
     interactive: mapType !== 'static',
-    wktFormat: geoJsonUrl === undefined,
+    wktFormat: !mapTilesUrl,
     limitMaxZoom: mapType !== 'interactive',
     authority
   }
 
-  options.style = await getMapStyle()
-
-  // if the geoJsonUrl is provided, generate the paginated GeoJSON links
-  if (geoJsonUrl) {
-    options.data = await generatePaginatedGeoJsonLinks(geoJsonUrl)
+  if (mapTilesUrl) {
+    options.vectorTiles = {
+      url: mapTilesUrl,
+      sourceLayer: dataset,
+      filter: organisationTileFilter(organisationEntity, authority)
+    }
   }
+
+  options.style = await getMapStyle()
 
   if (options.boundaryGeoJsonUrl) {
     options.boundingBox = await generateBoundingBox(boundaryGeoJsonUrl)
   }
 
   // if any of the required properties are missing, return null
-  if (!options.containerId || !options.data) {
+  if (!options.containerId || (!options.data && !options.vectorTiles)) {
     console.log('Missing required properties (containerId, geometries) on window.serverContext', window.serverContext)
     return null
   }
