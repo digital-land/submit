@@ -15,6 +15,7 @@ import { setupNunjucks } from './src/serverSetup/nunjucks.js'
 import { setupSentry } from './src/serverSetup/sentry.js'
 import { initDatasetSlugToReadableNameFilter } from './src/utils/datasetSlugToReadableName.js'
 import { initOrgIdToNameFilter } from './src/utils/orgIdToName.js'
+import { warnIfOsMapNotConfigured } from './src/services/osMapService.js'
 
 dotenv.config()
 configureAuth()
@@ -44,6 +45,7 @@ const server = app.listen(config.port, () => {
     message: `listening on all interfaces (0.0.0.0) on port ${config.port}`,
     type: types.AppLifecycle
   })
+  warnIfOsMapNotConfigured()
 })
 
 // The container runs node as PID 1, which ignores SIGTERM unless it is handled.

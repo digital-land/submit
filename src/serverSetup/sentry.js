@@ -4,6 +4,18 @@ import dotenv from 'dotenv'
 
 dotenv.config()
 
+// Outgoing requests (e.g. the OS Maps proxy) carry API keys as a `key` query parameter.
+const API_KEY_PARAM = /([?&]|^)key=[^&#\s]*/gi
+const redactApiKey = (value) => typeof value === 'string' ? value.replace(API_KEY_PARAM, '$1key=[Filtered]') : value
+const URL_ATTRIBUTES = ['http.target', 'http.url', 'url.full', 'url', 'http.query', 'url.query']
+
+function scrubApiKeys (data) {
+  if (!data) return
+  for (const key of URL_ATTRIBUTES) {
+    if (key in data) data[key] = redactApiKey(data[key])
+  }
+}
+
 function scrubAuthSpan (data, authRequest) {
   if (!data) return
   for (const key of ['http.target', 'http.url', 'url.full', 'url']) {
@@ -39,7 +51,16 @@ export function scrubAuthRequest (event) {
     }
   } catch { /* Events without a request URL need no URL redaction. */ }
   scrubAuthSpan(event.contexts?.trace?.data, authRequest)
-  for (const span of event.spans || []) scrubAuthSpan(span.data, authRequest)
+  scrubApiKeys(event.contexts?.trace?.data)
+  for (const span of event.spans || []) {
+    scrubAuthSpan(span.data, authRequest)
+    scrubApiKeys(span.data)
+    span.description = redactApiKey(span.description)
+  }
+  for (const breadcrumb of event.breadcrumbs || []) {
+    scrubApiKeys(breadcrumb.data)
+    breadcrumb.message = redactApiKey(breadcrumb.message)
+  }
   return event
 }
 
