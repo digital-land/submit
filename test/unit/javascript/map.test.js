@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext } from '../../../src/assets/js/map'
+import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext, getMapStyle, fallbackMapStyle, resolveOsProxyUrl } from '../../../src/assets/js/map'
 import parse from 'wellknown'
 import * as maplibregl from 'maplibre-gl'
 
@@ -32,11 +32,56 @@ vi.mock('wellknown', () => ({
   parse: vi.fn().mockReturnValue({ type: 'Polygon', coordinates: [[0, 0], [1, 1]] })
 }))
 
-vi.mock('../../../src/assets/js/os-api-token.js', () => ({
-  getApiToken: vi.fn().mockReturnValue('valid-token')
-}))
-
 describe('map.js', () => {
+  describe('resolveOsProxyUrl', () => {
+    beforeEach(() => {
+      global.window = { location: { origin: 'http://127.0.0.1:5000' } }
+    })
+
+    afterEach(() => {
+      delete global.window
+    })
+
+    it('resolves OS proxy paths against the page origin', () => {
+      expect(resolveOsProxyUrl('/api/os/maps/vector/v1/vts/tile/7/42/63.pbf')).toEqual({
+        url: 'http://127.0.0.1:5000/api/os/maps/vector/v1/vts/tile/7/42/63.pbf'
+      })
+    })
+
+    it('leaves other URLs alone', () => {
+      expect(resolveOsProxyUrl('https://api.maptiler.com/maps/basic-v2/style.json')).toBeUndefined()
+      expect(resolveOsProxyUrl('/public/static/other.json')).toBeUndefined()
+    })
+  })
+
+  describe('getMapStyle', () => {
+    it('uses the OS style when the server provides one', async () => {
+      const style = { version: 8, sources: {}, layers: [] }
+      global.fetch.mockResolvedValueOnce({ status: 200, json: () => Promise.resolve(style) })
+
+      expect(await getMapStyle()).toEqual(style)
+      expect(global.fetch).toHaveBeenCalledWith('/api/os/style.json')
+    })
+
+    it('uses the fallback style quietly when OS is not configured', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      global.fetch.mockResolvedValueOnce({ status: 204 })
+
+      expect(await getMapStyle()).toBe(fallbackMapStyle)
+      expect(warnSpy).not.toHaveBeenCalled()
+      warnSpy.mockRestore()
+    })
+
+    it('uses the fallback style when the request fails', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      global.fetch.mockRejectedValueOnce(new Error('network down'))
+
+      expect(await getMapStyle()).toBe(fallbackMapStyle)
+      expect(warnSpy).toHaveBeenCalled()
+      warnSpy.mockRestore()
+    })
+  })
+
   describe('Map class extended tests', () => {
     it('should add controls based on interactivity', () => {
       const mapInteractive = new Map({ containerId: 'map', data: [], interactive: true })
@@ -82,6 +127,97 @@ describe('map.js', () => {
       map.setFirstMapLayerId()
 
       expect(map.firstMapLayerId).toBe('symbol-layer')
+    })
+  })
+
+  describe('falling back when OS rejects the key', () => {
+    const osStyle = { version: 8, sources: { esri: { type: 'vector', url: '/api/os/maps/vector/v1/vts' } }, layers: [] }
+    const tileJsonRejected = { sourceId: 'esri', error: Object.assign(new Error('Unauthorized'), { status: 401 }) }
+    let handlers
+    let warnSpy
+
+    // Holds events until the test fires them, so the basemap can fail before load.
+    const createMap = (style) => {
+      handlers = {}
+      maplibregl.Map.mockImplementationOnce(function () {
+        return {
+          addControl: vi.fn(),
+          on: vi.fn((event, callback) => { (handlers[event] ??= []).push(callback) }),
+          setStyle: vi.fn(),
+          getStyle: vi.fn().mockReturnValue({ layers: [] })
+        }
+      })
+      return new Map({ containerId: 'map', data: [], interactive: false, style })
+    }
+    const fire = (event, data) => handlers[event]?.forEach(callback => callback(data))
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      warnSpy.mockRestore()
+    })
+
+    it('switches to the fallback style once when the OS style loads but its TileJSON returns 401', () => {
+      const map = createMap(osStyle)
+
+      fire('error', tileJsonRejected)
+      fire('error', tileJsonRejected)
+
+      expect(map.map.setStyle).toHaveBeenCalledTimes(1)
+      expect(map.map.setStyle).toHaveBeenCalledWith(fallbackMapStyle, { diff: false })
+    })
+
+    it('keeps the dataset on the map when it renders while the fallback style is loading', () => {
+      // Models MapLibre: diffing keeps the old style until the new one arrives,
+      // diff: false swaps at once, and load fires on the first loaded render.
+      let currentStyle = { loaded: true, sources: {} }
+      let incomingStyle = null
+      let loadFired = false
+      const render = () => {
+        if (currentStyle.loaded && !loadFired) {
+          loadFired = true
+          fire('load')
+        }
+      }
+      handlers = {}
+      maplibregl.Map.mockImplementationOnce(function () {
+        return {
+          addControl: vi.fn(),
+          on: vi.fn((event, callback) => { (handlers[event] ??= []).push(callback) }),
+          setStyle: vi.fn((_, options) => {
+            incomingStyle = { loaded: false, sources: {} }
+            if (options?.diff === false) currentStyle = incomingStyle
+          }),
+          getStyle: vi.fn(() => ({ layers: [] })),
+          addSource: vi.fn((id, source) => { currentStyle.sources[id] = source }),
+          addLayer: vi.fn(),
+          fitBounds: vi.fn()
+        }
+      })
+      new Map({ containerId: 'map', data: ['POLYGON ((0 0, 1 1, 0 0))'], interactive: false, wktFormat: true, style: osStyle }) // eslint-disable-line no-new
+
+      fire('error', tileJsonRejected)
+      render() // the user pans while the fallback style downloads
+      incomingStyle.loaded = true
+      currentStyle = incomingStyle
+      render()
+
+      expect(currentStyle.sources).toHaveProperty('dataset')
+    })
+
+    it.each([
+      ['loading individual tiles', { ...tileJsonRejected, tile: {} }, false],
+      ['from sources that are not part of the basemap', { ...tileJsonRejected, sourceId: 'dataset' }, false],
+      ['once the map has loaded', tileJsonRejected, true]
+    ])('ignores errors %s', (_, error, loadFirst) => {
+      const map = createMap(osStyle)
+
+      if (loadFirst) fire('load')
+      fire('error', error)
+
+      expect(map.map.setStyle).not.toHaveBeenCalled()
     })
   })
 
@@ -197,11 +333,8 @@ describe('map.js', () => {
       )
     })
 
-    it('should default to maptiler style if token fetch fails', async () => {
-      vi.mock('../../../src/assets/js/os-api-token.js', () => ({
-        getApiToken: vi.fn().mockReturnValue(''),
-        getFreshApiToken: vi.fn().mockRejectedValue(new Error('API token fetch failed'))
-      }))
+    it('should default to maptiler style if OS is not configured', async () => {
+      global.fetch.mockResolvedValueOnce({ status: 204 })
 
       global.window.serverContext = {
         containerId: 'map',

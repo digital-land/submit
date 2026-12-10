@@ -2,7 +2,22 @@ import express from 'express'
 import { getRequestData } from '../services/asyncRequestApi.js'
 import { shouldShowColumnMapping } from '../services/columnMappingDecider.js'
 import { getBoundaryForLpa } from '../services/boundaryService.js'
-import { getOsMapAccessToken } from '../services/osMapService.js'
+import { readFileSync } from 'node:fs'
+import {
+  fetchOsMapResource,
+  isAllowedOsMapPath,
+  isOsMapConfigured,
+  isSameOriginRequest,
+  rewriteOsUrls
+} from '../services/osMapService.js'
+import logger from '../utils/logger.js'
+import { types } from '../utils/logging.js'
+
+const OS_MAP_STYLE = JSON.parse(readFileSync(new URL('../assets/static/map-layers/OS_VTS_3857_Light.json', import.meta.url), 'utf8'))
+// Root-relative, so it matches whatever origin the page was loaded from.
+const OS_MAP_PROXY_PATH = '/api/os/maps/'
+// private: shared caches would skip the same-origin check.
+const OS_MAP_CACHE_CONTROL = 'private, max-age=86400'
 
 const router = express.Router()
 
@@ -65,12 +80,75 @@ router.get('/lpa-boundary/:boundaryId', async (req, res) => {
     .json(response)
 })
 
-router.get('/os/get-access-token', async (req, res) => {
-  const response = await getOsMapAccessToken()
-    .then(data => res.json(data))
-    .catch(error => res.status(500).json({ error }))
+/**
+ * The OS map style, pointing at the proxy. 204 when OS isn't configured, so the
+ * map falls back without logging an error.
+ *
+ * @route GET /os/style.json
+ */
+export function getOsMapStyle (req, res) {
+  res.set('Cache-Control', 'no-store')
+  if (!isOsMapConfigured()) return res.status(204).end()
+  if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Forbidden' })
+  return res.json(rewriteOsUrls(OS_MAP_STYLE, OS_MAP_PROXY_PATH))
+}
 
-  return response
-})
+const upstreamFailed = (res, error) => {
+  logger.warn({ message: `OS maps proxy request failed: ${error.message}`, type: types.External })
+  return res.status(error.name === 'TimeoutError' ? 504 : 502).json({ error: 'Upstream request failed' })
+}
+
+/**
+ * Proxies OS vector tile requests, adding the server's API key.
+ *
+ * @route GET /os/maps/*
+ */
+export async function getOsMapResource (req, res) {
+  const path = req.params[0]
+  res.set('Cache-Control', 'no-store')
+  if (!isOsMapConfigured()) return res.status(404).json({ error: 'Not Found' })
+  if (!isSameOriginRequest(req)) return res.status(403).json({ error: 'Forbidden' })
+  if (!isAllowedOsMapPath(path)) return res.status(404).json({ error: 'Not Found' })
+
+  let upstream
+  try {
+    upstream = await fetchOsMapResource(path)
+  } catch (error) {
+    return upstreamFailed(res, error)
+  }
+
+  // OS error bodies can echo the request URL, key included.
+  if (!upstream.ok) {
+    upstream.body?.cancel().catch(() => {})
+    logger.warn({ message: `OS maps proxy got status ${upstream.status} for ${path}`, type: types.External })
+    return res.status(upstream.status).json({ error: 'Upstream request failed' })
+  }
+
+  const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
+
+  if (contentType.includes('json')) {
+    let body
+    try {
+      body = await upstream.json()
+    } catch (error) {
+      logger.warn({ message: `OS maps proxy returned invalid JSON: ${error.message}`, type: types.External })
+      return res.status(502).json({ error: 'Upstream returned invalid response' })
+    }
+    return res.json(rewriteOsUrls(body, OS_MAP_PROXY_PATH))
+  }
+
+  // The request timeout also covers reading the body.
+  let body
+  try {
+    body = Buffer.from(await upstream.arrayBuffer())
+  } catch (error) {
+    return upstreamFailed(res, error)
+  }
+  res.set('Cache-Control', OS_MAP_CACHE_CONTROL)
+  return res.status(upstream.status).type(contentType).send(body)
+}
+
+router.get('/os/style.json', getOsMapStyle)
+router.get('/os/maps/*', getOsMapResource)
 
 export default router

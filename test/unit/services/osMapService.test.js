@@ -1,45 +1,125 @@
-// osMapService.test.js
-import { getOsMapAccessToken } from '../../../src/services/osMapService'
-import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  fetchOsMapResource,
+  isAllowedOsMapPath,
+  isOsMapConfigured,
+  isSameOriginRequest,
+  rewriteOsUrls,
+  warnIfOsMapNotConfigured
+} from '../../../src/services/osMapService.js'
+import logger from '../../../src/utils/logger.js'
+import config from '../../../config/index.js'
 
-// Mock the global fetch API
-global.fetch = vi.fn()
+const fakeRequest = (headers) => ({
+  get: (name) => headers[name.toLowerCase()]
+})
 
-describe('getOsMapAccessToken', () => {
-  const mockTokenResponse = { access_token: 'mock-token', expires_in: '299', issued_at: Date.now(), token_type: 'Bearer' }
-  const API_URL = 'https://planning.data.gov.uk/os/getToken'
-
+describe('osMapService', () => {
   beforeEach(() => {
-    vi.clearAllMocks() // Clear mock calls before each test
+    global.fetch = vi.fn()
+    vi.stubEnv('OS_API_KEY', 'test-key')
   })
 
-  it('should fetch the OS Map Access Token successfully', async () => {
-    fetch.mockResolvedValueOnce({
-      json: vi.fn().mockResolvedValueOnce(mockTokenResponse)
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  describe('isOsMapConfigured', () => {
+    it('is true only when the API key is set', () => {
+      expect(isOsMapConfigured()).toBe(true)
+      vi.stubEnv('OS_API_KEY', '')
+      expect(isOsMapConfigured()).toBe(false)
+    })
+  })
+
+  describe('warnIfOsMapNotConfigured', () => {
+    it('warns only when the API key is missing', () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+
+      warnIfOsMapNotConfigured()
+      expect(warnSpy).not.toHaveBeenCalled()
+
+      vi.stubEnv('OS_API_KEY', '')
+      warnIfOsMapNotConfigured()
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('fallback basemap') }))
+      warnSpy.mockRestore()
+    })
+  })
+
+  describe('isAllowedOsMapPath', () => {
+    it.each([
+      'vector/v1/vts',
+      'vector/v1/vts/tile/12/1365/2045.pbf',
+      'vector/v1/vts/resources/sprites/sprite.json',
+      'vector/v1/vts/resources/sprites/sprite@2x.png',
+      'vector/v1/vts/resources/fonts/Arial Bold/0-255.pbf',
+      'vector/v1/vts/resources/fonts/Source Sans Pro Regular,Arial Unicode MS Regular/256-511.pbf'
+    ])('allows %s', (path) => {
+      expect(isAllowedOsMapPath(path)).toBe(true)
     })
 
-    const token = await getOsMapAccessToken()
-
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(fetch).toHaveBeenCalledWith(API_URL)
-    expect(token).toEqual(mockTokenResponse)
+    it.each([
+      '',
+      'vector/v1/vts/',
+      'vector/v1/vts/tile/../../../features/v1/wfs',
+      'vector/v1/vts/resources/fonts/../../x/0-255.pbf',
+      'vector/v1/vts/tile/12/1365/2045.pbf/extra',
+      'features/v1/wfs',
+      'raster/v1/zxy/Light_3857/12/1365/2045.png'
+    ])('rejects %s', (path) => {
+      expect(isAllowedOsMapPath(path)).toBe(false)
+    })
   })
 
-  it('should throw an error if fetch fails', async () => {
-    fetch.mockRejectedValueOnce(new Error('Network error'))
+  describe('fetchOsMapResource', () => {
+    it('requests the OS resource with the API key and fixed parameters', async () => {
+      const upstream = { ok: true }
+      global.fetch.mockResolvedValueOnce(upstream)
 
-    await expect(getOsMapAccessToken()).rejects.toThrow('Network error')
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(fetch).toHaveBeenCalledWith(API_URL)
+      expect(await fetchOsMapResource('vector/v1/vts/resources/fonts/Arial Bold,Arial Unicode/0-255.pbf')).toBe(upstream)
+
+      const [url, options] = global.fetch.mock.calls[0]
+      expect(url).toBe('https://api.os.uk/maps/vector/v1/vts/resources/fonts/Arial%20Bold,Arial%20Unicode/0-255.pbf?srs=3857&key=test-key')
+      expect(options.headers).toBeUndefined()
+    })
   })
 
-  it('should throw an error if JSON parsing fails', async () => {
-    fetch.mockResolvedValueOnce({
-      json: vi.fn().mockRejectedValueOnce(new Error('Invalid JSON'))
+  describe('rewriteOsUrls', () => {
+    it('points OS maps URLs at the proxy without their query strings, and leaves others alone', () => {
+      const style = {
+        sprite: 'https://raw.githubusercontent.com/sprite',
+        glyphs: 'https://api.os.uk/maps/vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf',
+        sources: { esri: { url: 'https://api.os.uk/maps/vector/v1/vts' } },
+        tiles: ['https://api.os.uk/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf?srs=3857&key=secret'],
+        minzoom: 0
+      }
+
+      expect(rewriteOsUrls(style, 'https://provide.example/api/os/maps/')).toEqual({
+        sprite: 'https://raw.githubusercontent.com/sprite',
+        glyphs: 'https://provide.example/api/os/maps/vector/v1/vts/resources/fonts/{fontstack}/{range}.pbf',
+        sources: { esri: { url: 'https://provide.example/api/os/maps/vector/v1/vts' } },
+        tiles: ['https://provide.example/api/os/maps/vector/v1/vts/tile/{z}/{y}/{x}.pbf'],
+        minzoom: 0
+      })
+    })
+  })
+
+  describe('isSameOriginRequest', () => {
+    const appOrigin = new URL(process.env.INTERNAL_ACCESS_CALLBACK_URL || config.url).origin
+
+    it('trusts Sec-Fetch-Site when the browser sends it', () => {
+      expect(isSameOriginRequest(fakeRequest({ 'sec-fetch-site': 'same-origin', host: 'a.example' }))).toBe(true)
+      expect(isSameOriginRequest(fakeRequest({ 'sec-fetch-site': 'cross-site', host: 'a.example', origin: 'https://a.example' }))).toBe(false)
     })
 
-    await expect(getOsMapAccessToken()).rejects.toThrow('Invalid JSON')
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(fetch).toHaveBeenCalledWith(API_URL)
+    it('otherwise compares Origin or Referer with the configured origin, not the request Host', () => {
+      expect(isSameOriginRequest(fakeRequest({ origin: appOrigin }))).toBe(true)
+      expect(isSameOriginRequest(fakeRequest({ referer: `${appOrigin}/page` }))).toBe(true)
+      // A CDN or load balancer may have changed the Host
+      expect(isSameOriginRequest(fakeRequest({ host: 'internal-alb.example', origin: appOrigin }))).toBe(true)
+      expect(isSameOriginRequest(fakeRequest({ host: 'evil.example', origin: 'https://evil.example' }))).toBe(false)
+      expect(isSameOriginRequest(fakeRequest({ origin: 'not a url' }))).toBe(false)
+      expect(isSameOriginRequest(fakeRequest({ host: 'a.example' }))).toBe(false)
+    })
   })
 })
