@@ -70,7 +70,7 @@
       text: "Number of records supplied"
     },
     value: {
-      text: stats.numberOfRecords | default(0)
+      text: (stats.numberOfRecords | default(0) | formatNumber) ~ ("+" if stats.numberOfRecordsIsCapped else "")
     }
   }
 ] %}
@@ -265,7 +265,9 @@
     <script>
       window.serverContext = {
         containerId: 'map',
-        geoJsonUrl: "https://www.planning.data.gov.uk/entity.geojson?dataset={{ dataset.dataset }}&geometry_curie=statistical-geography:{{ organisation.statistical_geography }}&limit=500{% if authority === "some" or authority === "authoritative" %}&quality={{ authority }}{% endif %}",
+        mapTilesUrl: {{ mapTilesUrl | jsonScript }},
+        dataset: {{ dataset.dataset | jsonScript }},
+        organisationEntity: {{ organisation.entity | jsonScript }},
         boundaryGeoJsonUrl: "/api/lpa-boundary/{{ organisation.organisation | urlencode }}",
         authority: "{{ authority }}"
       }

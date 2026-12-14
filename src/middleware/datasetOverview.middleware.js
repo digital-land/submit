@@ -137,11 +137,24 @@ export const fetchEntityCount = fetchOne({
     select count(entity) as entity_count
     from entity
     WHERE organisation_entity = '${req.orgInfo.entity}'
+    ${req.authority ? `AND quality = '${req.authority}'` : ''}
   `,
   result: 'entityCount',
   dataset: FetchOptions.fromParams,
   fallbackPolicy: FetchOneFallbackPolicy.continue
 })
+
+/**
+ * Replaces a count that stopped at the platform API's cap with datasette's exact one.
+ * Keeps the capped count ("10,000+") if datasette fails or has a lower count.
+ */
+export const fetchExactEntityCount = (req, res, next) => {
+  const cappedCount = req.entityCount
+  return fetchEntityCount(req, res, (error) => {
+    if (error || !(req.entityCount?.entity_count >= cappedCount.entity_count)) req.entityCount = cappedCount
+    next()
+  })
+}
 
 /**
  * @typedef {Object} OrgInfo
@@ -222,6 +235,11 @@ export const prepareDatasetOverviewTemplateParams = (req, res, next) => {
     : ''
   const downloadUrl = config.downloadUrl + `/${encodeURIComponent(dataset.dataset)}.csv?organisation-entity=${encodeURIComponent(orgInfo.entity)}&quality=${encodeURIComponent(authority)}${fieldsParams ? '&' + fieldsParams : ''}`
 
+  // Vector tiles hold every organisation's records, so the map filters them to this organisation.
+  const mapTilesUrl = showMap
+    ? `${config.tilesUrl.trim()}/${encodeURIComponent(dataset.dataset)}/{z}/{x}/{y}.pbf`
+    : undefined
+
   const planningGroupProvisions = provisions.length > 1
     ? provisions.filter(p => p.organisation !== req.params.lpa)
     : []
@@ -230,6 +248,7 @@ export const prepareDatasetOverviewTemplateParams = (req, res, next) => {
     downloadUrl,
     authority,
     showMap,
+    mapTilesUrl,
     organisation: orgInfo,
     dataset,
     taskCount,
@@ -238,6 +257,8 @@ export const prepareDatasetOverviewTemplateParams = (req, res, next) => {
     parentGroup,
     stats: {
       numberOfRecords: entityCount.entity_count,
+      // The platform API stops counting at its cap, so the count is a lower bound.
+      numberOfRecordsIsCapped: Boolean(entityCount.count_is_capped),
       endpoints
     },
     notice
@@ -270,6 +291,7 @@ export default [
   // setNoticesFromSourceKey('resources'), // commented out as the logic is currently incorrect (https://github.com/digital-land/submit/issues/824)
   // Currently fallback entity count all records if authority entity count fails
   onlyIf(req => req.entityCount === undefined, fetchEntityCount),
+  onlyIf(req => req.entityCount?.count_is_capped, fetchExactEntityCount),
   prepareDatasetOverviewTemplateParams,
   getDatasetOverview,
   logPageError
