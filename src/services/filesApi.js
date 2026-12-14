@@ -62,7 +62,7 @@ export default {
    * @param {string} params.collection
    * @param {string} params.dataset
    * @param {string} params.resource
-   * @param {{ entity: string, entry_number: number|null }[]} params.rows - rows to keep. A null `entry_number` keeps every row for the entity
+   * @param {Array<{ entity: string, entry_number: (number|null) }>} params.rows - rows to keep. A null `entry_number` keeps every row for the entity
    * @returns {Promise<{ facts: Object[], entryCount: number }>} the facts, and how many rows the whole resource has
    */
   fetchResourceFacts: async ({ collection, dataset, resource, rows }) => {

@@ -38,7 +38,7 @@ export async function scopeTaskResource (req, res, next) {
  * Groups issues by the row of the resource they are on, in row order. The same entity can be on several rows.
  *
  * @param {Object[]} issues
- * @returns {{ entity: string, entry_number: number|null, issues: Object[] }[]}
+ * @returns {Array<{ entity: string, entry_number: (number|null), issues: Object[] }>}
  */
 function rowsWithIssues (issues) {
   const rows = new Map()
