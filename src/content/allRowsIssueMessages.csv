@@ -49,3 +49,5 @@ issue_type,allRows_message,dataset
 "far-future-date","{column_name} column must be in the near future",all
 "missing reference","{column_name} column is missing values",all
 "max less than min","{column_name} column must be equal to, or greater than NetDwellingsRangeFrom",brownfield-land
+"start-date before designation-date","{column_name} column must be the same as, or later than the designation-date",conservation-area
+"far-past-date","{column_name} column must not be before 1967, when conservation areas were introduced",conservation-area
