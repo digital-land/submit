@@ -394,6 +394,27 @@ describe('map.js', () => {
       })
     })
 
+    it.each([
+      ['the records', { features: [{ geometry: { coordinates: [-2, 53] } }, { geometry: { coordinates: [-1, 54] } }] }, [[-2, 53], [-1, 54]]],
+      ['England when there are no records', { features: [] }, [[-6.4, 49.9], [1.8, 55.8]]]
+    ])('should fit the map to %s when the boundary is missing', async (_, records, expected) => {
+      global.fetch
+        .mockResolvedValueOnce({ status: 204 })
+        .mockResolvedValueOnce({ json: () => Promise.resolve({ error: 'no boundary' }) })
+        .mockResolvedValueOnce({ json: () => Promise.resolve(records) })
+      global.window.serverContext = {
+        containerId: 'map',
+        mapTilesUrl: 'https://tiles.example/tree/{z}/{x}/{y}.pbf',
+        boundaryGeoJsonUrl: '/api/lpa-boundary/local-authority:KEN',
+        dataset: 'tree',
+        organisationEntity: 183
+      }
+
+      const map = await createMapFromServerContext()
+
+      expect(map.opts.boundingBox).toEqual(expected)
+    })
+
     it('should default limitMaxZoom to false if dataset page', async () => {
       global.window.serverContext = {
         containerId: 'map',

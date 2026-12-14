@@ -19,6 +19,7 @@ const popupMaxListLength = 10
 // Low enough for the largest planning authorities, which open at about zoom 6 on a phone.
 const vectorTileMinZoom = 6
 const vectorTileMaxZoom = 15
+const englandBoundingBox = [[-6.4, 49.9], [1.8, 55.8]]
 const osMapStyleUrl = '/api/os/style.json'
 const osMapProxyPath = '/api/os/maps/'
 export const fallbackMapStyle = 'https://api.maptiler.com/maps/basic-v2/style.json?key=ncAXR9XEn7JgHBLguAUw'
@@ -516,7 +517,7 @@ export const generateBoundingBox = async (boundaryGeoJsonUrl) => {
 
   const res = await fetch(boundaryGeoJsonUrl)
   const boundaryGeoJson = await res.json()
-  const coordinates = boundaryGeoJson?.features?.[0]?.geometry?.coordinates ?? null
+  const coordinates = boundaryGeoJson?.features?.map(f => f.geometry?.coordinates).filter(Boolean)
 
   return calculateBoundingBoxFromGeometries(coordinates)
 }
@@ -570,7 +571,14 @@ export const createMapFromServerContext = async () => {
   options.style = await getMapStyle()
 
   if (options.boundaryGeoJsonUrl) {
-    options.boundingBox = await generateBoundingBox(boundaryGeoJsonUrl)
+    options.boundingBox = await generateBoundingBox(boundaryGeoJsonUrl).catch(() => [])
+  }
+
+  // Without a boundary, fit the map to the organisation's records, or to England
+  if (mapTilesUrl && !options.boundingBox?.length) {
+    const recordsUrl = `https://www.planning.data.gov.uk/entity.geojson?dataset=${dataset}&organisation_entity=${organisationEntity}&limit=500`
+    const recordsBox = await generateBoundingBox(recordsUrl).catch(() => [])
+    options.boundingBox = recordsBox.length ? recordsBox : englandBoundingBox
   }
 
   // if any of the required properties are missing, return null
