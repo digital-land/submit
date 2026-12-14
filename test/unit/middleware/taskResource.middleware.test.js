@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import datasette from '../../../src/services/datasette.js'
-import { fetchResourceEntities, fetchResourceIssues, issueMatchesEntry, scopeTaskResource } from '../../../src/middleware/taskResource.middleware.js'
+import filesApi from '../../../src/services/filesApi.js'
+import { fetchTaskResourcePage, scopeTaskResource } from '../../../src/middleware/taskResource.middleware.js'
 import platformApi from '../../../src/services/platformApi.js'
 
-vi.mock('../../../src/services/datasette.js', () => ({ default: { runQuery: vi.fn() } }))
+vi.mock('../../../src/services/filesApi.js', () => ({ default: { fetchResourceIssues: vi.fn(), fetchResourceFacts: vi.fn() } }))
 vi.mock('../../../src/services/platformApi.js', () => ({ default: { fetchTasks: vi.fn() } }))
 
 const request = () => ({
@@ -54,60 +54,91 @@ describe('endpoint task resources', () => {
     expect(next).toHaveBeenCalledWith()
     expect(req.resources).toBeUndefined()
   })
+})
 
-  it('reconstructs resource entries without merging duplicate entities on different rows', async () => {
-    const req = request()
-    await scopeTaskResource(req, {}, vi.fn())
-    datasette.runQuery.mockResolvedValueOnce({
-      formattedData: [
-        { entity: 1, entry_number: 1, field: 'reference', value: 'R1' },
-        { entity: 1, entry_number: 1, field: 'name', value: 'Endpoint A value' },
-        { entity: 1, entry_number: 2, field: 'reference', value: 'R1 duplicate' }
-      ]
-    })
+describe('fetchTaskResourcePage', () => {
+  const pageRequest = (pageNumber = 1) => ({
+    ...request(),
+    dataset: { collection: 'tree-preservation-order' },
+    taskSource: { resource: 'latest' },
+    parsedParams: { pageNumber }
+  })
+  const issue = (entity, entryNumber) => ({ entity, entry_number: entryNumber, issue_type: 'missing value', field: 'name' })
+  const load = async (req, pageLength = 2) => {
     const next = vi.fn()
-    await fetchResourceEntities(req, {}, next)
+    await fetchTaskResourcePage(pageLength)(req, {}, next)
+    return next
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    filesApi.fetchResourceFacts.mockResolvedValue({ facts: [], entryCount: 9 })
+  })
+
+  it('does nothing on pages without an endpoint', async () => {
+    const req = { params: {} }
+    const next = await load(req)
     expect(next).toHaveBeenCalledWith()
-    expect(req.entities).toEqual([
-      { entity: 1, 'entry-number': 1, reference: 'R1', name: 'Endpoint A value' },
-      { entity: 1, 'entry-number': 2, reference: 'R1 duplicate' }
+    expect(req).toEqual({ params: {} })
+    expect(filesApi.fetchResourceIssues).not.toHaveBeenCalled()
+  })
+
+  it('loads facts for the current page only, in numeric entry order', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('c', 10), issue('a', 1), issue('b', 2), issue('', 3)])
+    const req = pageRequest(2)
+    const next = await load(req)
+    const file = { collection: 'tree-preservation-order', dataset: 'tree', resource: 'latest' }
+    expect(filesApi.fetchResourceIssues).toHaveBeenCalledWith({ ...file, issueType: 'missing value', field: 'name' })
+    expect(filesApi.fetchResourceFacts).toHaveBeenCalledWith({ ...file, rows: [expect.objectContaining({ entity: 'c', entry_number: 10 })] })
+    expect(next).toHaveBeenCalledWith()
+    expect(req).toMatchObject({ recordCount: 3, issueCount: { count: 3 }, taskEntryCount: 9, issues: [issue('c', 10)] })
+    expect(req.issueEntities).toEqual([{ entity: 'c', 'entry-number': 10 }])
+  })
+
+  it('keeps the same entity on different rows separate, and several issues on one row together', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1), issue('1', 1), issue('1', 2)])
+    filesApi.fetchResourceFacts.mockResolvedValue({
+      facts: [
+        { entity: '1', entry_number: 1, field: 'reference', value: 'R1' },
+        { entity: '1', entry_number: 1, field: 'name', value: 'A' },
+        { entity: '1', entry_number: 2, field: 'reference', value: 'R1 duplicate' }
+      ],
+      entryCount: 2
+    })
+    const req = pageRequest()
+    await load(req)
+    expect(req.recordCount).toBe(2)
+    expect(req.issueCount.count).toBe(3)
+    expect(req.issues).toHaveLength(3)
+    expect(req.issueEntities).toEqual([
+      { entity: '1', 'entry-number': 1, reference: 'R1', name: 'A' },
+      { entity: '1', 'entry-number': 2, reference: 'R1 duplicate' }
     ])
-    expect(datasette.runQuery).toHaveBeenCalledWith(expect.stringContaining('WHERE fr.resource = :resource'), 'tree', { resource: 'latest', limit: 1000, offset: 0 })
-    expect(datasette.runQuery.mock.calls[0][0]).not.toContain('FROM entity')
   })
 
-  it('loads all resource facts beyond the Datasette page limit', async () => {
-    const req = request()
-    await scopeTaskResource(req, {}, vi.fn())
-    datasette.runQuery.mockResolvedValueOnce({ formattedData: Array.from({ length: 1000 }, (_, i) => ({ entity: i, entry_number: i, field: 'name', value: `row ${i}` })) })
-    datasette.runQuery.mockResolvedValueOnce({ formattedData: [{ entity: 1000, entry_number: 1000, field: 'name', value: 'last row' }] })
-    await fetchResourceEntities(req, {}, vi.fn())
-    expect(req.entities).toHaveLength(1001)
-    expect(datasette.runQuery.mock.calls[1][2]).toEqual({ resource: 'latest', limit: 1000, offset: 1000 })
+  it('matches an issue with no entry number by entity', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', null), issue('1', 4), issue('2', null)])
+    filesApi.fetchResourceFacts.mockResolvedValue({ facts: [{ entity: '2', entry_number: 7, field: 'name', value: 'B' }], entryCount: 2 })
+    const req = pageRequest()
+    await load(req)
+    expect(req.recordCount).toBe(2)
+    expect(req.issues).toHaveLength(3)
+    expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 4 }, { entity: '2', 'entry-number': undefined, name: 'B' }])
   })
 
-  it('scopes issues by resource, dataset, type and field using named parameters', async () => {
-    const req = request()
-    await scopeTaskResource(req, {}, vi.fn())
-    datasette.runQuery.mockResolvedValueOnce({ formattedData: [{ entity: 1, entry_number: 2 }] })
-    await fetchResourceIssues(req, {}, vi.fn())
-    const [sql, dataset, params] = datasette.runQuery.mock.calls[0]
-    expect(sql).toContain('resource = :resource AND dataset = :dataset')
-    expect(sql).toContain('issue_type = :issueType AND field = :field')
-    expect(dataset).toBe('tree')
-    expect(params).toEqual({ resource: 'latest', dataset: 'tree', issueType: 'missing value', field: 'name', limit: 1000, offset: 0 })
-    expect(issueMatchesEntry(req.issues[0], { entity: 1, 'entry-number': 1 })).toBe(false)
-    expect(issueMatchesEntry(req.issues[0], { entity: 1, 'entry-number': 2 })).toBe(true)
+  it('does not load facts for a page past the end', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1)])
+    const req = pageRequest(2)
+    const next = await load(req)
+    expect(next).toHaveBeenCalledWith()
+    expect(req).toMatchObject({ recordCount: 1, issueEntities: [], issues: [issue('1', 1)] })
+    expect(filesApi.fetchResourceFacts).not.toHaveBeenCalled()
   })
 
-  it('propagates data failures instead of falling back to combined entities', async () => {
-    const req = request()
-    await scopeTaskResource(req, {}, vi.fn())
+  it.each(['fetchResourceIssues', 'fetchResourceFacts'])('passes on a failure from %s', async method => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1)])
     const error = new Error('resource unavailable')
-    datasette.runQuery.mockRejectedValueOnce(error)
-    const next = vi.fn()
-    await fetchResourceEntities(req, {}, next)
-    expect(next).toHaveBeenCalledWith(error)
-    expect(req.entities).toBeUndefined()
+    filesApi[method].mockRejectedValue(error)
+    expect(await load(pageRequest())).toHaveBeenCalledWith(error)
   })
 })

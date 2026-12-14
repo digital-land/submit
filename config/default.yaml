@@ -29,6 +29,7 @@ serviceNames: {
     manage: 'Check and provide planning data'
 }
 datasetteUrl: 'https://datasette.planning.data.gov.uk'
+filesUrl: 'https://files.planning.data.gov.uk'
 showErrorDetails: false
 checkService:
     # used as User-Agent header when checking the accessibility

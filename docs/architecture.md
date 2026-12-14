@@ -161,6 +161,7 @@ Settings worth knowing:
 |---|---|
 | `asyncRequestApi.{url,requestsEndpoint,requestTimeout}` | the check backend |
 | `datasetteUrl` | every datasette query |
+| `filesUrl` | per-resource issue and fact CSVs; must be the same environment as `datasetteUrl` |
 | `serviceNames.{check,submit,manage}` | page titles and headers per service area |
 | `maintenance.{serviceUnavailable,upTime}` | the global 503 guard |
 | `aws.{region,bucket,endpoint}` | uploaded file storage |
