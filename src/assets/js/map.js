@@ -16,7 +16,8 @@ const pointOpacity = 0.8
 const pointRadius = 5
 const pointColor = '#008'
 const popupMaxListLength = 10
-const vectorTileMinZoom = 8
+// Low enough for the largest planning authorities, which open at about zoom 6 on a phone.
+const vectorTileMinZoom = 6
 const vectorTileMaxZoom = 15
 const osMapStyleUrl = '/api/os/style.json'
 const osMapProxyPath = '/api/os/maps/'

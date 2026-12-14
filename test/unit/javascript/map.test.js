@@ -273,13 +273,14 @@ describe('map.js', () => {
       expect(map.map.addSource).toHaveBeenCalledWith('geometry-tiles', expect.objectContaining({
         type: 'vector',
         tiles: ['https://tiles.example/tree/{z}/{x}/{y}.pbf'],
-        minzoom: 8,
+        minzoom: 6,
         maxzoom: 15
       }))
       const layers = map.map.addLayer.mock.calls.map(([layer]) => layer)
       expect(layers.map(l => l.id)).toEqual(['geometry-tiles', 'geometry-tiles-point', 'geometry-tiles-border'])
       for (const layer of layers) {
         expect(layer['source-layer']).toBe('tree')
+        expect(layer.minzoom).toBe(6)
         expect(layer.filter[2]).toEqual(filter)
       }
     })
