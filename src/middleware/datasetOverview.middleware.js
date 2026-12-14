@@ -137,11 +137,24 @@ export const fetchEntityCount = fetchOne({
     select count(entity) as entity_count
     from entity
     WHERE organisation_entity = '${req.orgInfo.entity}'
+    ${req.authority ? `AND quality = '${req.authority}'` : ''}
   `,
   result: 'entityCount',
   dataset: FetchOptions.fromParams,
   fallbackPolicy: FetchOneFallbackPolicy.continue
 })
+
+/**
+ * Replaces a count that stopped at the platform API's cap with datasette's exact one.
+ * Keeps the capped count ("10,000+") if datasette fails or has a lower count.
+ */
+export const fetchExactEntityCount = (req, res, next) => {
+  const cappedCount = req.entityCount
+  return fetchEntityCount(req, res, (error) => {
+    if (error || !(req.entityCount?.entity_count >= cappedCount.entity_count)) req.entityCount = cappedCount
+    next()
+  })
+}
 
 /**
  * @typedef {Object} OrgInfo
@@ -278,6 +291,7 @@ export default [
   // setNoticesFromSourceKey('resources'), // commented out as the logic is currently incorrect (https://github.com/digital-land/submit/issues/824)
   // Currently fallback entity count all records if authority entity count fails
   onlyIf(req => req.entityCount === undefined, fetchEntityCount),
+  onlyIf(req => req.entityCount?.count_is_capped, fetchExactEntityCount),
   prepareDatasetOverviewTemplateParams,
   getDatasetOverview,
   logPageError
