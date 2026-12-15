@@ -247,6 +247,7 @@ describe(`LPA Overview Page (seed: ${seed})`, () => {
 
       const statusIndicator = datasetCard.querySelector('.govuk-task-list__status')
       expect(statusIndicator.textContent.trim()).toContain(expectedStatus)
+      expect(statusIndicator.querySelector('.govuk-visually-hidden').textContent).toBe('Status ')
     })
 
     it(`Renders the correct link on each dataset card for dataset='${dataset.dataset}'`, () => {
