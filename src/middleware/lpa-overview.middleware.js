@@ -13,6 +13,7 @@ import { isFeatureEnabled } from '../utils/features.js'
 import platformApi from '../services/platformApi.js'
 import { types } from '../utils/logging.js'
 import config from '../../config/index.js'
+import { datasetTaskCount, hasEndpointError } from '../utils/datasetTasks.js'
 
 const fetchProvisions = fetchMany({
   query: ({ params }) => {
@@ -31,7 +32,7 @@ const fetchProvisions = fetchMany({
  * @param {string} dataset.status - Dataset status
  * @param {number} dataset.endpointCount - Number of endpoints
  * @param {number} dataset.endpointErrorCount - Number of endpoints with error
- * @param {number} dataset.issueCount - Number of issues
+ * @param {number} dataset.issueCount - Number of tasks, including endpoint errors
  * @returns {number[]} Updated accumulator
  */
 const orgStatsReducer = (accumulator, dataset) => {
@@ -173,6 +174,16 @@ export const addNoticesToDatasets = (req, res, next) => {
 
   next()
 }
+
+/**
+ * Maps an endpoint_dataset_summary row to the source shape used by the dataset task helpers.
+ */
+const toSource = (endpoint) => ({
+  endpoint: endpoint.endpoint,
+  resource: endpoint.resource,
+  status: endpoint.latest_status ? Number(endpoint.latest_status) : null
+})
+
 /**
  * Updates req.datasets objects with endpoint status and error information.
  *
@@ -203,14 +214,20 @@ export function prepareDatasetObjects (req, res, next) {
       return { status: 'Not submitted', endpointCount: 0, dataset }
     }
 
-    const endpointCount = datasetEndpoints.length
-    const endpointErrorCount = datasetEndpoints.filter(endpoint => endpoint.latest_status !== '200').length
-    const allError = datasetEndpoints.every(endpoint => endpoint.latest_status !== '200')
-    const someError = datasetEndpoints.some(endpoint => endpoint.latest_status !== '200')
+    // Count tasks the same way as the dataset task list, so stale tasks from
+    // ended endpoints or superseded resources are not shown on the overview.
+    const sources = datasetEndpoints.map(toSource)
+    const endpointCount = sources.length
+    const endpointErrorCount = sources.filter(hasEndpointError).length
+    const allError = endpointErrorCount === endpointCount
+    const someError = endpointErrorCount > 0
     const httpStatus = allError ? datasetEndpoints[0]?.latest_status : undefined
     const error = allError ? `There was a ${httpStatus} error accessing the endpoint URL` : undefined
-    const expectationFailed = outOfBoundsViolations.has(dataset)
-    const issueCount = (datasetIssues?.length || 0) + (expectationFailed ? 1 : 0)
+    const issueCount = datasetTaskCount({
+      sources,
+      tasks: { tasks: datasetIssues ?? [] },
+      expectationOutOfBounds: outOfBoundsViolations.has(dataset) ? [{ dataset }] : []
+    })
 
     let status
     if (allError) {

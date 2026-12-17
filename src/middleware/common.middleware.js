@@ -227,7 +227,7 @@ export const prepareAuthority = async (req, res, next) => {
       // Set record count to only show authoritative count if authoritative data exists
       const count = authoritativeResult?.data?.count
       if (count !== undefined) {
-        req.entityCount = { entity_count: count }
+        req.entityCount = { entity_count: count, count_is_capped: Boolean(authoritativeResult?.data?.count_is_capped) }
       }
       logger.info(`Authoritative data found with count ${count}, skipping non-authoritative check`)
       return next()
@@ -248,7 +248,7 @@ export const prepareAuthority = async (req, res, next) => {
       // Also set record count here if available
       const someCount = someResult?.data?.count
       if (someCount !== undefined) {
-        req.entityCount = { entity_count: someCount }
+        req.entityCount = { entity_count: someCount, count_is_capped: Boolean(someResult?.data?.count_is_capped) }
       }
     } else {
       req.authority = ''

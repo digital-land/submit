@@ -14,6 +14,7 @@ organisationTypes:
   - development-corporation
   - local-planning-group
 downloadUrl: 'https://download.development.planning.data.gov.uk' 
+tilesUrl: 'https://tiles.development.planning.data.gov.uk'
 redis: {
     secure: false,
     host: 'localhost',
