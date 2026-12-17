@@ -142,6 +142,13 @@ describe('filesApi', () => {
     expect(setCachedJson).toHaveBeenCalledWith(expect.stringContaining('"10","abc"'), rows, expect.any(String), 3600)
   })
 
+  it('takes the entry date from the statements, as provenance has no entry-date fact', async () => {
+    const statements = provenance.statements.map(s => ({ ...s, 'entry-date': `2026-01-0${s['entry-number']}` }))
+    respond = res => res.end(JSON.stringify({ ...provenance, statements }))
+    const rows = await filesApi.fetchEntityRows(entityParams)
+    expect(rows.map(row => row.fields['entry-date'])).toEqual(['2026-01-01', '2026-01-02'])
+  })
+
   it('uses cached entity rows without downloading the file', async () => {
     const cached = [{ entry_number: 1, fields: {} }]
     getCachedJson.mockResolvedValueOnce(cached)

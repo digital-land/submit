@@ -8,7 +8,9 @@ import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 
 const DOWNLOAD_TIMEOUT = 10000 // milliseconds, for the whole file
-const ENTITY_TIMEOUT = 5000 // milliseconds, for one entity's provenance
+// milliseconds, for one entity's provenance. Files can be about 1 MB (geometry for an area with many resources), and a
+// page loads up to 50 at once: Dover's article-4-direction-area page is 51 MB and took about 11s from a laptop.
+const ENTITY_TIMEOUT = 20000
 const CACHE_TTL = 60 * 60 // 1 hour
 const LARGE_FILE = 5 * 1024 * 1024 // bytes; CSVs over this are logged, as they are slow to download
 
@@ -99,7 +101,10 @@ export default {
       const entryNumber = toNumber(String(statement['entry-number'] ?? ''))
       if (statement.resource !== resource || !fact || entryNumber === null) continue
       if (!rows.has(entryNumber)) rows.set(entryNumber, { entry_number: entryNumber, fields: {} })
-      rows.get(entryNumber).fields[fact.field] = fact.value ?? ''
+      const { fields } = rows.get(entryNumber)
+      fields[fact.field] = fact.value ?? ''
+      // Provenance files leave out the entry-date fact, but each statement has the row's entry date.
+      if (statement['entry-date'] && fields['entry-date'] === undefined) fields['entry-date'] = statement['entry-date']
     }
 
     const result = [...rows.values()].sort((a, b) => a.entry_number - b.entry_number)
