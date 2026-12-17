@@ -133,6 +133,24 @@ describe('fetchTaskResourcePage', () => {
     expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 1 }, { entity: '2', 'entry-number': undefined }])
   })
 
+  it('loads each entity on the page once', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1), issue('1', 2), issue('2', 3)])
+    await load(pageRequest(), 3)
+    expect(filesApi.fetchEntityRows).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a row without its values when only some entities fail to load', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1), issue('2', 2)])
+    filesApi.fetchEntityRows.mockImplementation(async ({ entity }) => {
+      if (entity === '1') throw new Error('timed out')
+      return [{ entry_number: 2, fields: { name: 'B' } }]
+    })
+    const req = pageRequest()
+    const next = await load(req)
+    expect(next).toHaveBeenCalledWith()
+    expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 1 }, { entity: '2', 'entry-number': 2, name: 'B' }])
+  })
+
   it('does not load values for a page past the end', async () => {
     filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1)])
     const req = pageRequest(2)

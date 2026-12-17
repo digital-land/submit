@@ -95,14 +95,25 @@ export const fetchTaskResourcePage = (pageLength) => async (req, res, next) => {
     // Nothing to show: later middleware redirects or returns a 404.
     if (pageRows.length === 0) return next()
 
-    // at most one page of small files
-    const entityRows = await Promise.all(pageRows.map(row => filesApi.fetchEntityRows({ entity: row.entity, dataset, resource })))
-    const entities = pageRows.map(({ entity, entry_number: entryNumber }, i) => {
+    // One small file per entity on the page, each fetched once. A row whose file fails is shown without its values,
+    // unless they all fail.
+    const pageEntities = [...new Set(pageRows.map(row => row.entity))]
+    const results = await Promise.allSettled(pageEntities.map(entity => filesApi.fetchEntityRows({ entity, dataset, resource })))
+    const failures = results.filter(result => result.status === 'rejected')
+    if (failures.length === results.length) throw failures[0].reason
+    const entityRows = new Map()
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') return entityRows.set(pageEntities[i], result.value)
+      logger.warn('fetchTaskResourcePage: showing a row without its values', { entity: pageEntities[i], resource, errorMessage: result.reason?.message })
+    })
+
+    const entities = pageRows.map(({ entity, entry_number: entryNumber }) => {
+      const rowsForEntity = entityRows.get(entity) ?? []
       // An issue with no entry number has a row of its own only when the entity has no other issues, so show the
       // first row the entity is on.
       const values = entryNumber === null
-        ? entityRows[i][0]
-        : entityRows[i].find(row => row.entry_number === entryNumber)
+        ? rowsForEntity[0]
+        : rowsForEntity.find(row => row.entry_number === entryNumber)
       return { ...values?.fields, entity, 'entry-number': entryNumber ?? values?.entry_number }
     })
 
