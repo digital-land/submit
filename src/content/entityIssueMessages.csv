@@ -51,4 +51,4 @@ issue_type,singular_message,plural_message,dataset
 "missing reference", 1 row is missing a {column_name}, {num_entries} rows are missing a {column_name},all
 "max less than min","1 entry must have a maximum net dwellings value equal to, or greater than its minimum net dwellings","{num_entries} must have a maximum net dwellings value equal to, or greater than their minimum net dwellings",brownfield-land
 "start-date before designation-date","1 entry must have a start-date the same as, or later than its designation-date","{num_entries} entries must have a start-date the same as, or later than their designation-date",conservation-area
-"far-past-date","1 entry has a date before 1967, when conservation areas were introduced","{num_entries} entries have dates before 1967, when conservation areas were introduced",conservation-area
+"far-past-date","1 entry must have a date the same as or after 1967","{num_entries} entries must have dates the same as or after 1967",conservation-area

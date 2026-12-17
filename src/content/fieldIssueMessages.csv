@@ -51,4 +51,4 @@ issue_type,singular_message,plural_message,dataset
 "missing reference", {column_name} must not contain blank values, {num_issues} entries in the {column_name} field which must not contain blank values,all
 "max less than min","{column_name} value must be equal to, or greater than NetDwellingsRangeFrom","{num_issues} entries in the {column_name} field must be equal to, or greater than NetDwellingsRangeFrom",brownfield-land
 "start-date before designation-date","{column_name} must be the same as, or later than the designation-date","{num_issues} entries in the {column_name} field must be the same as, or later than the designation-date",conservation-area
-"far-past-date","{column_name} must not be before 1967, when conservation areas were introduced","{num_issues} entries have {column_name} fields that must not be before 1967, when conservation areas were introduced",conservation-area
+"far-past-date","{column_name} must be the same as or after 1967","{num_issues} entries in the {column_name} field must be the same as or after 1967",conservation-area
