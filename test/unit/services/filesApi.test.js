@@ -122,11 +122,12 @@ describe('filesApi', () => {
 
   it('warns when downloading a large file', async () => {
     const size = 6 * 1024 * 1024
+    // only the header matters, so don't send the whole body
     respond = res => {
       res.writeHead(200, { 'content-length': size })
-      res.end(factsCsv.padEnd(size, '\n'))
+      res.write(factsCsv, () => res.destroy())
     }
-    await filesApi.fetchResourceFacts(file)
+    await expect(filesApi.fetchResourceFacts(file)).rejects.toThrow()
     expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('large file'), size: String(size) }))
   })
 
