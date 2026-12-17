@@ -176,6 +176,17 @@ export const getIssueTable = renderTemplate({
   handlerName: 'getIssueTable'
 })
 
+/*
+ * This chain serves two kinds of route:
+ * - endpoint task pages (`.../endpoint/:endpoint/resource/:resourceId/:issue_type/:issue_field`), which the task list
+ *   links to. `req.taskSource` is set and `fetchTaskResourcePage` loads everything they need.
+ * - dataset-wide pages (`.../:issue_type/:issue_field`), the older routes. Every step wrapped in `isDatasetPage`, and
+ *   the Datasette issue query in `processRelevantIssuesMiddlewares`, is only for these.
+ *
+ * The dataset-wide pages shouldn't really be needed any more. They are only linked to when the task list can't match a
+ * task to one active endpoint (see `sourceForTask`), and from old bookmarks. Once that case is handled, the
+ * `isDatasetPage` steps can go.
+ */
 export default [
   onlyIf(issueTypeAndFieldShouldRedirect, redirectToEntityView),
   validateIssueTableQueryParams,

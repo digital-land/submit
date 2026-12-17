@@ -8,16 +8,18 @@ import logger from '../utils/logger.js'
 import { types } from '../utils/logging.js'
 
 const DOWNLOAD_TIMEOUT = 10000 // milliseconds, for the whole file
-const ISSUES_CACHE_TTL = 60 * 60 // 1 hour
+const ENTITY_TIMEOUT = 5000 // milliseconds, for one entity's provenance
+const CACHE_TTL = 60 * 60 // 1 hour
 
 const PATH_SEGMENT = /^[A-Za-z0-9-]+$/
+const ENTITY = /^\d+$/
 
-const toNumber = value => value === '' || value === undefined ? null : Number(value)
+const toNumber = value => /^\d+$/.test(value ?? '') ? Number(value) : null
 
 /**
- * Service for the CSV files the data pipeline publishes for each resource.
+ * Service for the files the data pipeline publishes: CSVs for each resource, and JSON provenance for each entity.
  *
- * The files can be large, so they are streamed and only the rows a page needs are kept.
+ * The CSVs can be large, so they are streamed and only the rows a page needs are kept.
  * The server responds with a 403, not a 404, when a file doesn't exist.
  */
 export default {
@@ -51,12 +53,53 @@ export default {
       })
     })
 
-    await setCachedJson(cacheKey, issues, 'fetchResourceIssues', ISSUES_CACHE_TTL)
+    await setCachedJson(cacheKey, issues, 'fetchResourceIssues', CACHE_TTL)
     return issues
   },
 
   /**
+   * Fetches the rows one entity is on in a resource, with the values that resource gave it, from the entity's
+   * provenance file. The file is small however large the resource is.
+   *
+   * @param {Object} params
+   * @param {string} params.entity
+   * @param {string} params.dataset
+   * @param {string} params.resource
+   * @returns {Promise<Array<{ entry_number: number, fields: Object<string, string> }>>} in entry order; empty if
+   * the entity has no provenance file
+   */
+  fetchEntityRows: async ({ entity, dataset, resource }) => {
+    if (!ENTITY.test(String(entity))) throw new Error(`Invalid entity: ${JSON.stringify(entity)}`)
+    const cacheKey = `entity-rows:${JSON.stringify([entity, resource])}`
+    const cached = await getCachedJson(cacheKey, 'fetchEntityRows')
+    if (cached) return cached
+
+    const provenance = await fetchJson('entity-provenance', `${entity}.json`)
+    if (!provenance) return []
+    if (provenance.dataset !== dataset) {
+      throw new Error(`Entity ${entity} is in ${provenance.dataset}, not ${dataset}`)
+    }
+
+    const facts = new Map((provenance.facts ?? []).map(fact => [fact.fact, fact]))
+    const rows = new Map()
+    for (const statement of provenance.statements ?? []) {
+      const fact = facts.get(statement.fact)
+      const entryNumber = toNumber(String(statement['entry-number'] ?? ''))
+      if (statement.resource !== resource || !fact || entryNumber === null) continue
+      if (!rows.has(entryNumber)) rows.set(entryNumber, { entry_number: entryNumber, fields: {} })
+      rows.get(entryNumber).fields[fact.field] = fact.value ?? ''
+    }
+
+    const result = [...rows.values()].sort((a, b) => a.entry_number - b.entry_number)
+    await setCachedJson(cacheKey, result, 'fetchEntityRows', CACHE_TTL)
+    return result
+  },
+
+  /**
    * Fetches the facts for some of the rows in a resource.
+   *
+   * Not used by the pages: it downloads the resource's whole transformed file on every call, and those files can be
+   * tens of megabytes (one is 46 MB), which can take longer than `DOWNLOAD_TIMEOUT`. Use `fetchEntityRows` instead.
    *
    * @param {Object} params
    * @param {string} params.collection
@@ -85,15 +128,65 @@ export default {
 }
 
 /**
+ * Throws if any part of a path could reach a different path on the files server.
+ * Checked here as well as on the route, so no caller can get round it.
+ *
+ * @param {string[]} path
+ */
+function checkPath (path) {
+  const invalid = path.find(segment => !PATH_SEGMENT.test(segment))
+  if (invalid !== undefined) throw new Error(`Invalid file path segment: ${JSON.stringify(invalid)}`)
+}
+
+/**
+ * Logs a failed request and counts it in Sentry, then returns the error to throw.
+ *
+ * @param {Object} params
+ * @param {string} params.kind - which kind of file, used to group the metric
+ * @param {string} params.url
+ * @param {string} params.message
+ * @param {Error} params.error
+ * @param {string} [params.size]
+ * @returns {Error}
+ */
+function failure ({ kind, url, message, error, size }) {
+  const status = error.response?.status
+  Sentry.metrics.count('files_api_errors', 1, { attributes: { kind, status: String(status ?? 'none') } })
+  logger.warn({ message: `filesApi: ${message}`, type: types.DataFetch, url, status, size })
+  return new Error(`Failed to load ${url}: ${message}`, { cause: error })
+}
+
+/**
+ * Downloads a small JSON file.
+ *
+ * @param {string} folder
+ * @param {string} name - file name, with its extension
+ * @returns {Promise<Object|undefined>} the parsed file, or undefined if it doesn't exist
+ */
+async function fetchJson (folder, name) {
+  const url = `${config.filesUrl}/${folder}/${name}`
+  const signal = AbortSignal.timeout(ENTITY_TIMEOUT)
+  try {
+    const response = await axios.get(url, { responseType: 'json', signal })
+    return response.data
+  } catch (error) {
+    if ([403, 404].includes(error.response?.status)) {
+      logger.info({ message: 'filesApi: no file', type: types.DataFetch, url })
+      return undefined
+    }
+    const message = signal.aborted ? `timed out after ${ENTITY_TIMEOUT}ms` : error.message
+    throw failure({ kind: folder, url, message, error })
+  }
+}
+
+/**
  * Downloads a CSV, passing each row to `onRow` as it arrives. Rejects if the download fails partway.
  *
  * @param {string[]} path - path segments, without the file extension
  * @param {function(Object): void} onRow
  */
 async function streamCsv (path, onRow) {
-  // Checked here as well as on the route, so no caller can reach a different path on the files server.
-  const invalid = path.find(segment => !PATH_SEGMENT.test(segment))
-  if (invalid !== undefined) throw new Error(`Invalid file path segment: ${JSON.stringify(invalid)}`)
+  checkPath(path)
 
   const url = `${config.filesUrl}/${path.join('/')}.csv`
   const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT)
@@ -108,10 +201,7 @@ async function streamCsv (path, onRow) {
   } catch (error) {
     // an error response is also a stream, so close it to release the connection
     error.response?.data?.destroy?.()
-    const status = error.response?.status
     const message = signal.aborted ? `timed out after ${DOWNLOAD_TIMEOUT}ms` : error.message
-    Sentry.metrics.count('files_api_errors', 1, { attributes: { url } })
-    logger.warn({ message: `filesApi: ${message}`, type: types.DataFetch, url, status, size })
-    throw new Error(`Failed to load ${url}: ${message}`, { cause: error })
+    throw failure({ kind: path[1], url, message, error, size })
   }
 }

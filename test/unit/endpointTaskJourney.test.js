@@ -11,7 +11,7 @@ import config from '../../config/index.js'
 
 vi.mock('../../src/services/datasette.js', () => ({ default: { runQuery: vi.fn().mockResolvedValue({ formattedData: [] }) } }))
 vi.mock('../../src/services/platformApi.js', () => ({ default: { fetchTasks: vi.fn(), fetchEntities: vi.fn(), fetchAllEntities: vi.fn() } }))
-vi.mock('../../src/services/filesApi.js', () => ({ default: { fetchResourceIssues: vi.fn(), fetchResourceFacts: vi.fn() } }))
+vi.mock('../../src/services/filesApi.js', () => ({ default: { fetchResourceIssues: vi.fn(), fetchEntityRows: vi.fn() } }))
 vi.mock('../../src/utils/redisLoader.js', () => ({
   getOrganisationList: vi.fn().mockResolvedValue([{ organisation: 'local-authority:TST' }]),
   getRedisClient: vi.fn().mockResolvedValue(null)
@@ -77,16 +77,18 @@ beforeEach(() => {
     return { formattedData: rows }
   })
   filesApi.fetchResourceIssues.mockResolvedValue(entryNumbers.map(i => ({ entity: `${i}`, entry_number: i, field: 'name', issue_type: 'missing value', message: 'Enter a name', value: '' })))
-  filesApi.fetchResourceFacts.mockImplementation(async ({ resource, rows }) => {
+  filesApi.fetchEntityRows.mockImplementation(async ({ entity, resource }) => {
     // The same entity exists in both endpoints, with different supplied values.
     const label = resource === RA ? 'Endpoint A' : 'Endpoint B'
-    const facts = rows.flatMap(row => [
-      { ...row, field: 'reference', value: `${label} reference ${row.entity}` },
-      { ...row, field: 'name', value: 'Processed name' },
-      { ...row, field: 'description', value: `${label} description ${row.entity}` },
-      { ...row, field: 'point', value: resource === RA ? 'POINT (-1 52)' : 'POINT (-2 53)' }
-    ])
-    return { facts, entryCount: entryNumbers.length }
+    return [{
+      entry_number: Number(entity),
+      fields: {
+        reference: `${label} reference ${entity}`,
+        name: 'Processed name',
+        description: `${label} description ${entity}`,
+        point: resource === RA ? 'POINT (-1 52)' : 'POINT (-2 53)'
+      }
+    }]
   })
 })
 
@@ -142,11 +144,11 @@ describe('endpoint task journey', () => {
   })
 
   it.each([false, true])('uses full-width issue context only when a map is displayed: %s', async hasMap => {
-    const fetchFacts = filesApi.fetchResourceFacts.getMockImplementation()
-    filesApi.fetchResourceFacts.mockImplementation(async (...args) => {
-      const result = await fetchFacts(...args)
-      if (!hasMap) result.facts = result.facts.filter(fact => fact.field !== 'point')
-      return result
+    const fetchRows = filesApi.fetchEntityRows.getMockImplementation()
+    filesApi.fetchEntityRows.mockImplementation(async (...args) => {
+      const rows = await fetchRows(...args)
+      if (!hasMap) rows.forEach(row => delete row.fields.point)
+      return rows
     })
     const response = await request(app()).get(scoped)
     expect(response.status, response.text).toBe(200)
@@ -158,7 +160,7 @@ describe('endpoint task journey', () => {
   })
 
   it('shows an error page when the resource files cannot be loaded', async () => {
-    filesApi.fetchResourceFacts.mockRejectedValue(new Error('timed out'))
+    filesApi.fetchEntityRows.mockRejectedValue(new Error('timed out'))
     expect((await request(app()).get(scoped)).status).toBe(500)
     filesApi.fetchResourceIssues.mockRejectedValue(new Error('403'))
     expect((await request(app()).get(`${scoped}/entity/1`)).status).toBe(500)
@@ -169,7 +171,7 @@ describe('endpoint task journey', () => {
     const response = await request(app()).get(scoped)
     expect(response.status).toBe(302)
     expect(response.headers.location).toBe(`${scoped}/entry`)
-    expect(filesApi.fetchResourceFacts).not.toHaveBeenCalled()
+    expect(filesApi.fetchEntityRows).not.toHaveBeenCalled()
   })
 
   it('retains endpoint context when redirecting to an entry-level issue', async () => {

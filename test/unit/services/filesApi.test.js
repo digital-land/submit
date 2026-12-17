@@ -27,6 +27,27 @@ const factsCsv = `end-date,entity,entry-date,entry-number,fact,field,priority,re
 ,11,,3,f4,name,2,,abc,,Third
 `
 
+const provenance = {
+  entity: 10,
+  dataset: 'tree',
+  facts: [
+    { fact: 'f1', field: 'name', value: 'First' },
+    { fact: 'f2', field: 'name', value: 'Second' },
+    { fact: 'f3', field: 'reference', value: 'R2' },
+    { fact: 'f4', field: 'geometry' },
+    { fact: 'f5', field: 'name', value: 'Other resource' }
+  ],
+  statements: [
+    { fact: 'f2', resource: 'abc', 'entry-number': 2 },
+    { fact: 'f3', resource: 'abc', 'entry-number': 2 },
+    { fact: 'f4', resource: 'abc', 'entry-number': 2 },
+    { fact: 'f1', resource: 'abc', 'entry-number': 1 },
+    { fact: 'f5', resource: 'old', 'entry-number': 1 },
+    { fact: 'missing', resource: 'abc', 'entry-number': 3 }
+  ]
+}
+const entityParams = { entity: '10', dataset: 'tree', resource: 'abc' }
+
 describe('filesApi', () => {
   const originalUrl = config.filesUrl
   let server
@@ -91,6 +112,61 @@ describe('filesApi', () => {
     expect(facts.map(fact => fact.value)).toEqual(['First', 'Second', 'R2'])
   })
 
+  it('keeps the rows an entity is on in the resource, in entry order', async () => {
+    respond = res => res.end(JSON.stringify(provenance))
+    const rows = await filesApi.fetchEntityRows(entityParams)
+    expect(requestedUrl).toBe('/entity-provenance/10.json')
+    expect(rows).toEqual([
+      { entry_number: 1, fields: { name: 'First' } },
+      { entry_number: 2, fields: { name: 'Second', reference: 'R2', geometry: '' } }
+    ])
+    expect(setCachedJson).toHaveBeenCalledWith(expect.stringContaining('"10","abc"'), rows, expect.any(String), 3600)
+  })
+
+  it('uses cached entity rows without downloading the file', async () => {
+    const cached = [{ entry_number: 1, fields: {} }]
+    getCachedJson.mockResolvedValueOnce(cached)
+    respond = vi.fn()
+    expect(await filesApi.fetchEntityRows(entityParams)).toBe(cached)
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('returns no rows when the entity has no provenance file', async () => {
+    respond = res => res.writeHead(403).end('denied')
+    expect(await filesApi.fetchEntityRows(entityParams)).toEqual([])
+    expect(logger.warn).not.toHaveBeenCalled()
+    expect(setCachedJson).not.toHaveBeenCalled()
+  })
+
+  it('rejects provenance for an entity in another dataset', async () => {
+    respond = res => res.end(JSON.stringify({ ...provenance, dataset: 'conservation-area' }))
+    await expect(filesApi.fetchEntityRows(entityParams)).rejects.toThrow('Entity 10 is in conservation-area, not tree')
+  })
+
+  it.each(['', '1a', '../1', '1/2', '-1'])('makes no request for entity %j', async entity => {
+    respond = vi.fn(res => res.end('{}'))
+    await expect(filesApi.fetchEntityRows({ ...entityParams, entity })).rejects.toThrow('Invalid entity')
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['fails', res => res.writeHead(500).end('error'), '500'],
+    ['never responds', () => {}, 'timed out']
+  ])('rejects when the provenance request %s', async (_, response, message) => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(100))
+    respond = response
+    await expect(filesApi.fetchEntityRows(entityParams)).rejects.toThrow(message)
+    expect(setCachedJson).not.toHaveBeenCalled()
+    expect(Sentry.metrics.count).toHaveBeenCalledWith('files_api_errors', 1, { attributes: { kind: 'entity-provenance', status: expect.any(String) } })
+  })
+
+  it('reads a non-numeric entry number as no entry number', async () => {
+    respond = res => res.end('dataset,resource,line-number,entry-number,field,entity,issue-type,value,message\ntree,abc,x,2a,name,10,missing value,,\n')
+    const [issue] = await filesApi.fetchResourceIssues(issueParams)
+    expect(issue).toMatchObject({ entry_number: null, line_number: null })
+  })
+
   it.each(['..', '../other', 'a/b', 'a?b', 'a#b', 'a%2Fb', 'a\\b', '//example.com', 'a\n', ''])('makes no request when part of the path is %j', async value => {
     respond = vi.fn(res => res.end(factsCsv))
     for (const part of ['collection', 'dataset', 'resource']) {
@@ -113,7 +189,7 @@ describe('filesApi', () => {
     await expect(filesApi.fetchResourceIssues(issueParams)).rejects.toThrow(message)
     expect(setCachedJson).not.toHaveBeenCalled()
     expect(logger.warn).toHaveBeenCalledTimes(1)
-    expect(Sentry.metrics.count).toHaveBeenCalledWith('files_api_errors', 1, expect.anything())
+    expect(Sentry.metrics.count).toHaveBeenCalledWith('files_api_errors', 1, { attributes: { kind: 'issue', status: expect.any(String) } })
   })
 
   it.each([

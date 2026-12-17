@@ -52,6 +52,7 @@ function rowsWithIssues (issues) {
     rowsByEntity.get(entity).push(row)
   }
 
+  // entry numbers are whole numbers or null, from filesApi
   issues.filter(issue => issue.entry_number !== null)
     .sort((a, b) => a.entry_number - b.entry_number)
     .forEach(addRow)
@@ -66,22 +67,48 @@ function rowsWithIssues (issues) {
   return [...rows.values()]
 }
 
+const PROVENANCE_REQUESTS = 25 // at once
+
 /**
- * Middleware. For endpoint task pages, loads the issues and facts for the current page only. A resource can have
- * too many facts to load them all, so the rows to show are worked out from the issues first.
+ * Like `Promise.all(items.map(fn))`, but with at most `limit` calls running at once.
  *
- * Sets `issues`, `entities` and `issueEntities` (current page), `recordCount` and `issueCount` (all pages),
- * and `taskEntryCount` (all rows in the resource, with or without issues).
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} limit
+ * @param {function(T): Promise<R>} fn
+ * @returns {Promise<R[]>}
+ */
+async function mapWithLimit (items, limit, fn) {
+  const results = new Array(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await fn(items[index])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
+
+/**
+ * Middleware. For endpoint task pages, loads the issues for the resource, then the values for the rows on the current
+ * page from each entity's provenance file. A resource's transformed file can be too large to load on every request.
+ *
+ * Sets `issues`, `entities` and `issueEntities` (current page), and `recordCount` and `issueCount` (all pages).
+ * The resource's total row count comes from `addEntityCountsToResources`.
  *
  * @param {number} pageLength
  */
 export const fetchTaskResourcePage = (pageLength) => async (req, res, next) => {
   if (!req.taskSource) return next()
   const { dataset, issue_type: issueType, issue_field: field } = req.params
-  const file = { collection: req.dataset.collection, dataset, resource: req.taskSource.resource }
+  const { resource } = req.taskSource
+  const collection = req.dataset?.collection
+  if (!collection) return next(new MiddlewareError(`Dataset ${dataset} has no collection`, 500))
 
   try {
-    const issues = (await filesApi.fetchResourceIssues({ ...file, issueType, field })).filter(issue => issue.entity)
+    const issues = (await filesApi.fetchResourceIssues({ collection, dataset, resource, issueType, field })).filter(issue => issue.entity)
     const rows = rowsWithIssues(issues)
     const start = (req.parsedParams.pageNumber - 1) * pageLength
     const pageRows = rows.slice(start, start + pageLength)
@@ -93,16 +120,19 @@ export const fetchTaskResourcePage = (pageLength) => async (req, res, next) => {
     // Nothing to show: later middleware redirects or returns a 404.
     if (pageRows.length === 0) return next()
 
-    const { facts, entryCount } = await filesApi.fetchResourceFacts({ ...file, rows: pageRows })
-    const entities = pageRows.map(({ entity, entry_number: entryNumber }) => ({ entity, 'entry-number': entryNumber ?? undefined }))
-    for (const fact of facts) {
-      const entry = entities.find(entry => issueMatchesEntry(fact, entry))
-      if (entry) entry[fact.field] = fact.value
-    }
+    const entityRows = await mapWithLimit(pageRows, PROVENANCE_REQUESTS,
+      row => filesApi.fetchEntityRows({ entity: row.entity, dataset, resource }))
+    const entities = pageRows.map(({ entity, entry_number: entryNumber }, i) => {
+      // An issue with no entry number has a row of its own only when the entity has no other issues, so show the
+      // first row the entity is on.
+      const values = entryNumber === null
+        ? entityRows[i][0]
+        : entityRows[i].find(row => row.entry_number === entryNumber)
+      return { ...values?.fields, entity, 'entry-number': entryNumber ?? values?.entry_number }
+    })
 
     req.issues = pageRows.flatMap(row => row.issues)
     req.entities = req.issueEntities = entities
-    req.taskEntryCount = entryCount
     next()
   } catch (error) {
     next(error)

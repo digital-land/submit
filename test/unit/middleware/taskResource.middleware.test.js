@@ -3,7 +3,7 @@ import filesApi from '../../../src/services/filesApi.js'
 import { fetchTaskResourcePage, scopeTaskResource } from '../../../src/middleware/taskResource.middleware.js'
 import platformApi from '../../../src/services/platformApi.js'
 
-vi.mock('../../../src/services/filesApi.js', () => ({ default: { fetchResourceIssues: vi.fn(), fetchResourceFacts: vi.fn() } }))
+vi.mock('../../../src/services/filesApi.js', () => ({ default: { fetchResourceIssues: vi.fn(), fetchEntityRows: vi.fn() } }))
 vi.mock('../../../src/services/platformApi.js', () => ({ default: { fetchTasks: vi.fn() } }))
 
 const request = () => ({
@@ -70,9 +70,12 @@ describe('fetchTaskResourcePage', () => {
     return next
   }
 
+  // rows[entity] is what fetchEntityRows returns for that entity
+  const withRows = rows => filesApi.fetchEntityRows.mockImplementation(async ({ entity }) => rows[entity] ?? [])
+
   beforeEach(() => {
     vi.resetAllMocks()
-    filesApi.fetchResourceFacts.mockResolvedValue({ facts: [], entryCount: 9 })
+    withRows({})
   })
 
   it('does nothing on pages without an endpoint', async () => {
@@ -83,28 +86,23 @@ describe('fetchTaskResourcePage', () => {
     expect(filesApi.fetchResourceIssues).not.toHaveBeenCalled()
   })
 
-  it('loads facts for the current page only, in numeric entry order', async () => {
-    filesApi.fetchResourceIssues.mockResolvedValue([issue('c', 10), issue('a', 1), issue('b', 2), issue('', 3)])
+  it('loads values for the current page only, in numeric entry order', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('3', 10), issue('1', 1), issue('2', 2), issue('', 3)])
+    withRows({ 3: [{ entry_number: 9, fields: { name: 'Other row' } }, { entry_number: 10, fields: { name: 'C' } }] })
     const req = pageRequest(2)
     const next = await load(req)
-    const file = { collection: 'tree-preservation-order', dataset: 'tree', resource: 'latest' }
-    expect(filesApi.fetchResourceIssues).toHaveBeenCalledWith({ ...file, issueType: 'missing value', field: 'name' })
-    expect(filesApi.fetchResourceFacts).toHaveBeenCalledWith({ ...file, rows: [expect.objectContaining({ entity: 'c', entry_number: 10 })] })
+    expect(filesApi.fetchResourceIssues).toHaveBeenCalledWith({ collection: 'tree-preservation-order', dataset: 'tree', resource: 'latest', issueType: 'missing value', field: 'name' })
+    expect(filesApi.fetchEntityRows).toHaveBeenCalledTimes(1)
+    expect(filesApi.fetchEntityRows).toHaveBeenCalledWith({ entity: '3', dataset: 'tree', resource: 'latest' })
     expect(next).toHaveBeenCalledWith()
-    expect(req).toMatchObject({ recordCount: 3, issueCount: { count: 3 }, taskEntryCount: 9, issues: [issue('c', 10)] })
-    expect(req.issueEntities).toEqual([{ entity: 'c', 'entry-number': 10 }])
+    expect(req).toMatchObject({ recordCount: 3, issueCount: { count: 3 }, issues: [issue('3', 10)] })
+    expect(req.issueEntities).toEqual([{ entity: '3', 'entry-number': 10, name: 'C' }])
+    expect(req.taskEntryCount).toBeUndefined()
   })
 
   it('keeps the same entity on different rows separate, and several issues on one row together', async () => {
     filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1), issue('1', 1), issue('1', 2)])
-    filesApi.fetchResourceFacts.mockResolvedValue({
-      facts: [
-        { entity: '1', entry_number: 1, field: 'reference', value: 'R1' },
-        { entity: '1', entry_number: 1, field: 'name', value: 'A' },
-        { entity: '1', entry_number: 2, field: 'reference', value: 'R1 duplicate' }
-      ],
-      entryCount: 2
-    })
+    withRows({ 1: [{ entry_number: 1, fields: { reference: 'R1', name: 'A' } }, { entry_number: 2, fields: { reference: 'R1 duplicate' } }] })
     const req = pageRequest()
     await load(req)
     expect(req.recordCount).toBe(2)
@@ -116,26 +114,59 @@ describe('fetchTaskResourcePage', () => {
     ])
   })
 
-  it('matches an issue with no entry number by entity', async () => {
+  it('shows the first row for an entity whose only issues have no entry number', async () => {
     filesApi.fetchResourceIssues.mockResolvedValue([issue('1', null), issue('1', 4), issue('2', null)])
-    filesApi.fetchResourceFacts.mockResolvedValue({ facts: [{ entity: '2', entry_number: 7, field: 'name', value: 'B' }], entryCount: 2 })
+    withRows({
+      1: [{ entry_number: 4, fields: { name: 'A' } }],
+      2: [{ entry_number: 7, fields: { name: 'B' } }, { entry_number: 8, fields: { name: 'B later' } }]
+    })
     const req = pageRequest()
     await load(req)
     expect(req.recordCount).toBe(2)
     expect(req.issues).toHaveLength(3)
-    expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 4 }, { entity: '2', 'entry-number': undefined, name: 'B' }])
+    expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 4, name: 'A' }, { entity: '2', 'entry-number': 7, name: 'B' }])
   })
 
-  it('does not load facts for a page past the end', async () => {
+  it('still shows a row when the entity has no values for the resource', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1), issue('2', null)])
+    const req = pageRequest()
+    await load(req)
+    expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 1 }, { entity: '2', 'entry-number': undefined }])
+  })
+
+  it('makes at most 25 provenance requests at once', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue(Array.from({ length: 60 }, (_, i) => issue(`${i + 1}`, i + 1)))
+    let running = 0
+    let most = 0
+    filesApi.fetchEntityRows.mockImplementation(async ({ entity }) => {
+      most = Math.max(most, ++running)
+      await new Promise(resolve => setTimeout(resolve, 1))
+      running--
+      return [{ entry_number: Number(entity), fields: { name: `N${entity}` } }]
+    })
+    const req = pageRequest()
+    await load(req, 60)
+    expect(most).toBe(25)
+    expect(req.issueEntities.map(entity => entity.name)).toEqual(Array.from({ length: 60 }, (_, i) => `N${i + 1}`))
+  })
+
+  it('does not load values for a page past the end', async () => {
     filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1)])
     const req = pageRequest(2)
     const next = await load(req)
     expect(next).toHaveBeenCalledWith()
     expect(req).toMatchObject({ recordCount: 1, issueEntities: [], issues: [issue('1', 1)] })
-    expect(filesApi.fetchResourceFacts).not.toHaveBeenCalled()
+    expect(filesApi.fetchEntityRows).not.toHaveBeenCalled()
   })
 
-  it.each(['fetchResourceIssues', 'fetchResourceFacts'])('passes on a failure from %s', async method => {
+  it('fails clearly when the dataset has no collection', async () => {
+    const req = { ...pageRequest(), dataset: {} }
+    const next = await load(req)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Dataset tree has no collection' }))
+    expect(filesApi.fetchResourceIssues).not.toHaveBeenCalled()
+  })
+
+  it.each(['fetchResourceIssues', 'fetchEntityRows'])('passes on a failure from %s', async method => {
     filesApi.fetchResourceIssues.mockResolvedValue([issue('1', 1)])
     const error = new Error('resource unavailable')
     filesApi[method].mockRejectedValue(error)

@@ -1155,16 +1155,17 @@ describe('setBaseSubPath', () => {
 })
 
 describe('getErrorSummaryItems', () => {
-  it('uses the resource total when only one page of entities is loaded', () => {
+  it('never uses the "all rows" message on endpoint task pages', () => {
     const req = {
       params: { issue_type: 'missing value', issue_field: 'name' },
       issues: [{}],
       issueCount: { count: 5 },
       entities: [{}],
-      taskEntryCount: 9
+      taskSource: { resource: 'abc' },
+      resources: [{ resource: 'abc', entry_count: 5 }]
     }
     getErrorSummaryItems(req, null, vi.fn())
-    expect(performanceDbApi.getTaskMessage).toHaveBeenCalledWith(expect.objectContaining({ num_issues: 5, rowCount: 9 }), true)
+    expect(performanceDbApi.getTaskMessage).toHaveBeenCalledWith(expect.objectContaining({ num_issues: 5, rowCount: undefined }), true)
   })
 
   it('handles no issues are found', () => {

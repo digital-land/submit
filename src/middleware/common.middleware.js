@@ -992,8 +992,10 @@ export function getErrorSummaryItems (req, res, next) {
 
   const issues = entityIssues || entryIssues
 
-  // endpoint task pages only load one page of entities, so they supply the resource's total
-  const totalRecordCount = req.taskEntryCount ?? (entities ? entities.length : resources[0].entry_count)
+  // Endpoint task pages only load one page of rows, so don't know the resource's total. Leaving it out means they
+  // never use the "all rows" message.
+  let totalRecordCount
+  if (!req.taskSource) totalRecordCount = entities ? entities.length : resources[0].entry_count
   const totalIssues = issueCount?.count || issues.length
 
   const errorHeading = ''
