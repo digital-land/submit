@@ -10,9 +10,9 @@ import { types } from '../utils/logging.js'
 const DOWNLOAD_TIMEOUT = 10000 // milliseconds, for the whole file
 const ENTITY_TIMEOUT = 5000 // milliseconds, for one entity's provenance
 const CACHE_TTL = 60 * 60 // 1 hour
+const LARGE_FILE = 5 * 1024 * 1024 // bytes; CSVs over this are logged, as they are slow to download
 
 const PATH_SEGMENT = /^[A-Za-z0-9-]+$/
-const ENTITY = /^\d+$/
 
 const toNumber = value => /^\d+$/.test(value ?? '') ? Number(value) : null
 
@@ -69,12 +69,24 @@ export default {
    * the entity has no provenance file
    */
   fetchEntityRows: async ({ entity, dataset, resource }) => {
-    if (!ENTITY.test(String(entity))) throw new Error(`Invalid entity: ${JSON.stringify(entity)}`)
+    const path = ['entity-provenance', String(entity)]
+    checkPath(path)
     const cacheKey = `entity-rows:${JSON.stringify([entity, resource])}`
     const cached = await getCachedJson(cacheKey, 'fetchEntityRows')
     if (cached) return cached
 
-    const provenance = await fetchJson('entity-provenance', `${entity}.json`)
+    const url = `${config.filesUrl}/${path.join('/')}.json`
+    const signal = AbortSignal.timeout(ENTITY_TIMEOUT)
+    let provenance
+    try {
+      provenance = (await axios.get(url, { responseType: 'json', signal })).data
+    } catch (error) {
+      if (![403, 404].includes(error.response?.status)) {
+        const message = signal.aborted ? `timed out after ${ENTITY_TIMEOUT}ms` : error.message
+        throw failure({ kind: path[0], url, message, error })
+      }
+      logger.info({ message: 'filesApi: no file', type: types.DataFetch, url })
+    }
     if (!provenance) return []
     if (provenance.dataset !== dataset) {
       throw new Error(`Entity ${entity} is in ${provenance.dataset}, not ${dataset}`)
@@ -96,21 +108,23 @@ export default {
   },
 
   /**
-   * Fetches the facts for some of the rows in a resource.
+   * Fetches the facts in a resource, from its transformed CSV.
    *
-   * Not used by the pages: it downloads the resource's whole transformed file on every call, and those files can be
-   * tens of megabytes (one is 46 MB), which can take longer than `DOWNLOAD_TIMEOUT`. Use `fetchEntityRows` instead.
+   * WARNING: this downloads the resource's whole transformed file on every call, whatever `rows` is. Those files can
+   * be tens of megabytes (one is 46 MB), which can take longer than `DOWNLOAD_TIMEOUT`, and a warning is logged for
+   * any file over `LARGE_FILE`. Don't call it on a page request: to show some rows, use `fetchEntityRows`.
    *
    * @param {Object} params
    * @param {string} params.collection
    * @param {string} params.dataset
    * @param {string} params.resource
-   * @param {Array<{ entity: string, entry_number: (number|null) }>} params.rows - rows to keep. A null `entry_number` keeps every row for the entity
+   * @param {Array<{ entity: string, entry_number: (number|null) }>} [params.rows] - rows to keep; all rows if left
+   * out. A null `entry_number` keeps every row for the entity
    * @returns {Promise<{ facts: Object[], entryCount: number }>} the facts, and how many rows the whole resource has
    */
   fetchResourceFacts: async ({ collection, dataset, resource, rows }) => {
     const rowKey = (entity, entryNumber) => `${entity}:${entryNumber ?? ''}`
-    const wanted = new Set(rows.map(row => rowKey(row.entity, row.entry_number)))
+    const wanted = rows && new Set(rows.map(row => rowKey(row.entity, row.entry_number)))
     const entries = new Set()
     const facts = []
 
@@ -118,7 +132,7 @@ export default {
       const entryNumber = toNumber(row['entry-number'])
       const key = rowKey(row.entity, entryNumber)
       entries.add(key)
-      if (wanted.has(key) || wanted.has(rowKey(row.entity, null))) {
+      if (!wanted || wanted.has(key) || wanted.has(rowKey(row.entity, null))) {
         facts.push({ entity: row.entity, entry_number: entryNumber, field: row.field, value: row.value })
       }
     })
@@ -157,29 +171,6 @@ function failure ({ kind, url, message, error, size }) {
 }
 
 /**
- * Downloads a small JSON file.
- *
- * @param {string} folder
- * @param {string} name - file name, with its extension
- * @returns {Promise<Object|undefined>} the parsed file, or undefined if it doesn't exist
- */
-async function fetchJson (folder, name) {
-  const url = `${config.filesUrl}/${folder}/${name}`
-  const signal = AbortSignal.timeout(ENTITY_TIMEOUT)
-  try {
-    const response = await axios.get(url, { responseType: 'json', signal })
-    return response.data
-  } catch (error) {
-    if ([403, 404].includes(error.response?.status)) {
-      logger.info({ message: 'filesApi: no file', type: types.DataFetch, url })
-      return undefined
-    }
-    const message = signal.aborted ? `timed out after ${ENTITY_TIMEOUT}ms` : error.message
-    throw failure({ kind: folder, url, message, error })
-  }
-}
-
-/**
  * Downloads a CSV, passing each row to `onRow` as it arrives. Rejects if the download fails partway.
  *
  * @param {string[]} path - path segments, without the file extension
@@ -195,6 +186,9 @@ async function streamCsv (path, onRow) {
   try {
     const response = await axios.get(url, { responseType: 'stream', signal })
     size = response.headers?.['content-length']
+    if (Number(size) > LARGE_FILE) {
+      logger.warn({ message: `filesApi: downloading a large file (${size} bytes)`, type: types.DataFetch, url, size })
+    }
     await pipeline(response.data, csv(), async rows => {
       for await (const row of rows) onRow(row)
     }, { signal })

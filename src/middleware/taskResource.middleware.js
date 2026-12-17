@@ -67,36 +67,11 @@ function rowsWithIssues (issues) {
   return [...rows.values()]
 }
 
-const PROVENANCE_REQUESTS = 25 // at once
-
-/**
- * Like `Promise.all(items.map(fn))`, but with at most `limit` calls running at once.
- *
- * @template T, R
- * @param {T[]} items
- * @param {number} limit
- * @param {function(T): Promise<R>} fn
- * @returns {Promise<R[]>}
- */
-async function mapWithLimit (items, limit, fn) {
-  const results = new Array(items.length)
-  let next = 0
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++
-      results[index] = await fn(items[index])
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
-}
-
 /**
  * Middleware. For endpoint task pages, loads the issues for the resource, then the values for the rows on the current
  * page from each entity's provenance file. A resource's transformed file can be too large to load on every request.
  *
  * Sets `issues`, `entities` and `issueEntities` (current page), and `recordCount` and `issueCount` (all pages).
- * The resource's total row count comes from `addEntityCountsToResources`.
  *
  * @param {number} pageLength
  */
@@ -120,8 +95,8 @@ export const fetchTaskResourcePage = (pageLength) => async (req, res, next) => {
     // Nothing to show: later middleware redirects or returns a 404.
     if (pageRows.length === 0) return next()
 
-    const entityRows = await mapWithLimit(pageRows, PROVENANCE_REQUESTS,
-      row => filesApi.fetchEntityRows({ entity: row.entity, dataset, resource }))
+    // at most one page of small files
+    const entityRows = await Promise.all(pageRows.map(row => filesApi.fetchEntityRows({ entity: row.entity, dataset, resource })))
     const entities = pageRows.map(({ entity, entry_number: entryNumber }, i) => {
       // An issue with no entry number has a row of its own only when the entity has no other issues, so show the
       // first row the entity is on.

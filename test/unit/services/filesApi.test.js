@@ -112,6 +112,24 @@ describe('filesApi', () => {
     expect(facts.map(fact => fact.value)).toEqual(['First', 'Second', 'R2'])
   })
 
+  it('keeps every fact when no rows are given', async () => {
+    respond = res => res.end(factsCsv)
+    const { facts, entryCount } = await filesApi.fetchResourceFacts(file)
+    expect(facts.map(fact => fact.value)).toEqual(['First', 'Second', 'R2', 'Third'])
+    expect(entryCount).toBe(3)
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  it('warns when downloading a large file', async () => {
+    const size = 6 * 1024 * 1024
+    respond = res => {
+      res.writeHead(200, { 'content-length': size })
+      res.end(factsCsv.padEnd(size, '\n'))
+    }
+    await filesApi.fetchResourceFacts(file)
+    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('large file'), size: String(size) }))
+  })
+
   it('keeps the rows an entity is on in the resource, in entry order', async () => {
     respond = res => res.end(JSON.stringify(provenance))
     const rows = await filesApi.fetchEntityRows(entityParams)
@@ -143,9 +161,9 @@ describe('filesApi', () => {
     await expect(filesApi.fetchEntityRows(entityParams)).rejects.toThrow('Entity 10 is in conservation-area, not tree')
   })
 
-  it.each(['', '1a', '../1', '1/2', '-1'])('makes no request for entity %j', async entity => {
+  it.each(['', '../1', '1/2', '1?x', '1.json'])('makes no request for entity %j', async entity => {
     respond = vi.fn(res => res.end('{}'))
-    await expect(filesApi.fetchEntityRows({ ...entityParams, entity })).rejects.toThrow('Invalid entity')
+    await expect(filesApi.fetchEntityRows({ ...entityParams, entity })).rejects.toThrow('Invalid file path segment')
     expect(respond).not.toHaveBeenCalled()
   })
 

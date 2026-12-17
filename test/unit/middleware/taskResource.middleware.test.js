@@ -97,7 +97,6 @@ describe('fetchTaskResourcePage', () => {
     expect(next).toHaveBeenCalledWith()
     expect(req).toMatchObject({ recordCount: 3, issueCount: { count: 3 }, issues: [issue('3', 10)] })
     expect(req.issueEntities).toEqual([{ entity: '3', 'entry-number': 10, name: 'C' }])
-    expect(req.taskEntryCount).toBeUndefined()
   })
 
   it('keeps the same entity on different rows separate, and several issues on one row together', async () => {
@@ -132,22 +131,6 @@ describe('fetchTaskResourcePage', () => {
     const req = pageRequest()
     await load(req)
     expect(req.issueEntities).toEqual([{ entity: '1', 'entry-number': 1 }, { entity: '2', 'entry-number': undefined }])
-  })
-
-  it('makes at most 25 provenance requests at once', async () => {
-    filesApi.fetchResourceIssues.mockResolvedValue(Array.from({ length: 60 }, (_, i) => issue(`${i + 1}`, i + 1)))
-    let running = 0
-    let most = 0
-    filesApi.fetchEntityRows.mockImplementation(async ({ entity }) => {
-      most = Math.max(most, ++running)
-      await new Promise(resolve => setTimeout(resolve, 1))
-      running--
-      return [{ entry_number: Number(entity), fields: { name: `N${entity}` } }]
-    })
-    const req = pageRequest()
-    await load(req, 60)
-    expect(most).toBe(25)
-    expect(req.issueEntities.map(entity => entity.name)).toEqual(Array.from({ length: 60 }, (_, i) => `N${i + 1}`))
   })
 
   it('does not load values for a page past the end', async () => {
