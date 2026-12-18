@@ -14,8 +14,7 @@ export default {
   email: {
     validate: [
       'required',
-      'email',
-      { type: 'format', fn: validEmail }
+      { type: 'email', fn: validEmail }
     ]
   },
   dataset: {
