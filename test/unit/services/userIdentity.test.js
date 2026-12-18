@@ -8,9 +8,14 @@ describe('verified user identity', () => {
     const user = identityFromClaims({ ...claims, access_token: 'secret', groups: ['admin'] }, 1000)
     expect(user).toEqual({ sub: 'user-123', issuer: claims.iss, email: claims.email, expiresAt: 28801000 })
   })
+  it.each(['person@example.com', 'person@council.org.uk', 'person@team.example.community', 'person@example.xn--p1ai'])('accepts a verified address at any domain: %s', email => {
+    expect(identityFromClaims({ ...claims, email }).email).toBe(email)
+  })
   it.each([
-    { email_verified: false }, { email_verified: 'true' }, { email: 'user@gov.uk.evil.org' },
-    { email: 'user@notgov.uk' }, { email: 'user@council.org.uk' }, { email: 'a@b@c.gov.uk' }, { sub: '' }
+    { email_verified: false }, { email_verified: 'true' }, { email_verified: undefined },
+    { email: null }, { email: '' }, { email: 'invalid' }, { email: 'a@b@c.gov.uk' },
+    { email: 'user@-example.com' }, { email: 'user @example.com' }, { email: 'first.last@example' },
+    { sub: '' }, { iss: '' }
   ])('rejects untrusted identity %j', changes => {
     expect(() => identityFromClaims({ ...claims, ...changes })).toThrow()
   })

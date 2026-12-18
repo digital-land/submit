@@ -2,6 +2,8 @@
 /* eslint-disable new-cap */
 
 import PageController from '../../src/controllers/pageController.js'
+import { validate } from 'hmpo-form-wizard/lib/validation/index.js'
+import fields from '../../src/routes/form-wizard/endpoint-submission-form/fields.js'
 import { userContext } from '../../src/services/userIdentity.js'
 import { vi, it, describe, expect, beforeEach, afterEach } from 'vitest'
 import { initDatasetSlugToReadableNameFilter } from '../../src/utils/datasetSlugToReadableName.js'
@@ -32,8 +34,10 @@ describe('lpaDetailsController', async () => {
   it('uses the verified identity instead of a posted contact email', () => {
     const req = { form: { values: { name: 'Test User', email: 'changed@example.com' } } }
     const next = vi.fn()
-    userContext.run({ user: { sub: 'user', email: 'verified@council.gov.uk', expiresAt: Date.now() + 60000 } }, () => controller.process(req, {}, next))
-    expect(req.form.values.email).toBe('verified@council.gov.uk')
+    userContext.run({ user: { sub: 'user', email: 'verified@example.community', expiresAt: Date.now() + 60000 } }, () => controller.process(req, {}, next))
+    expect(req.form.values.email).toBe('verified@example.community')
+    expect(validate(fields, 'email', req.form.values.email)).toBeFalsy()
+    expect(validate(fields, 'email', 'invalid')).toMatchObject({ type: 'email' })
     expect(next).toHaveBeenCalled()
   })
 
