@@ -42,7 +42,7 @@
     "generate:docs": "jsdoc -c jsdoc.json -u ./docs"
   },
   "engines": {
-    "node": ">=24.22.1 <25"
+    "node": ">=24.24.0 <25"
   },
   "author": "",
   "license": "ISC",
