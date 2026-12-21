@@ -52,12 +52,12 @@
   </div>
 
   <div class="govuk-task-list__status">
-    <span class="govuk-visually-hidden">Status is </span>
+    <span style="color: transparent">Status: </span>
     {{govukTag({
     text: "Not provided" if dataset.status == "Not submitted" else dataset.status,
     classes: dataset.status | statusToTagClass
     })}}
-      <span class="govuk-visually-hidden">... </span>
+      <span class="govuk-visually-hidden">   </span>
   </div>
 </li>
 {% endmacro %}
