@@ -26,14 +26,21 @@ const describeVia = (via) => via
   .join('<br>')
 
 export const toMarkdown = (report) => {
-  const counts = report.metadata?.vulnerabilities ?? {}
+  const counts = report.metadata?.vulnerabilities
+  // npm audit exits 1 both when it finds vulnerabilities and when the audit itself fails, so the
+  // report contents are the only way to tell them apart. Never report a failed audit as clean.
+  if (report.error || !Number.isInteger(counts?.total) || !report.vulnerabilities) {
+    const reason = [report.error?.code, report.error?.summary ?? report.message].filter(Boolean).join(': ')
+    throw new Error(`npm audit did not complete: ${reason || 'the report has no vulnerability data'}`)
+  }
+
   const lines = ['# npm audit report', '']
 
   lines.push('| Severity | Count |', '| --- | --- |')
   for (const severity of severities) lines.push(`| ${severity} | ${counts[severity] ?? 0} |`)
-  lines.push(`| **total** | **${counts.total ?? 0}** |`, '')
+  lines.push(`| **total** | **${counts.total}** |`, '')
 
-  const vulnerabilities = Object.values(report.vulnerabilities ?? {})
+  const vulnerabilities = Object.values(report.vulnerabilities)
     .sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity) || a.name.localeCompare(b.name))
 
   if (vulnerabilities.length === 0) {
@@ -56,7 +63,7 @@ export const toMarkdown = (report) => {
   return lines.join('\n') + '\n'
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
   const [reportPath] = process.argv.slice(2)
   if (!reportPath) {
     console.error('Usage: node scripts/npm-audit-markdown.js <npm-audit-report.json>')
