@@ -193,7 +193,7 @@ describe(`LPA Overview Page (seed: ${seed})`, () => {
         if (dataset.notice.type === 'due') {
           expectedHint = `You must review your ${datasetSlugToReadableName(dataset.dataset).toLowerCase()} register by ${dataset.notice.deadline} and update it as soon as a new site is identified or an existing one changes status.`
         } else if (dataset.notice.type === 'overdue') {
-          expectedHint = `Your ${datasetSlugToReadableName(dataset.dataset).toLowerCase()} dataset is overdue`
+          expectedHint = 'This dataset is overdue'
         } else {
           throw new Error('Notice type not recognised')
         }
@@ -268,31 +268,34 @@ describe(`LPA Overview Page (seed: ${seed})`, () => {
     })
   })
 
-  let currentNoticeIndex = 0
-  const notificationBanners = document.querySelectorAll('.govuk-notification-banner')
-  allDatasets.forEach((dataset, i) => {
-    if (dataset.notice) {
-      const banner = notificationBanners[currentNoticeIndex]
-      currentNoticeIndex++
+  it.each([false, true])('renders deadline banners independently of card visibility (ODP member: %s)', isODPMember => {
+    const statutory = { dataset: 'brownfield-land', status: 'Live', notice: { type: 'due', deadline: '31 December 2026' } }
+    const expected = { dataset: 'tree', status: 'Live', notice: { type: 'due', deadline: '1 January 2027' } }
+    const prospective = { dataset: 'conservation-area', status: 'Live', notice: { type: 'overdue', deadline: '1 June 2026' } }
+    const html = nunjucks.render('organisations/overview.html', {
+      ...params,
+      isODPMember,
+      datasets: { statutory: [statutory], expected: [expected], prospective: [prospective] }
+    })
+    const document = new jsdom.JSDOM(html).window.document
+    expect(document.querySelectorAll('[data-reason="expected"]')).toHaveLength(isODPMember ? 1 : 0)
+    expect(document.querySelector('[data-dataset="conservation-area"] .govuk-task-list__hint').textContent).toContain('This dataset is overdue')
 
-      it(`Renders the notice for dataset ${dataset.dataset}`, () => {
-        let expectedHeader
-        let expectedHint
+    const datasetsWithNotices = [statutory, expected, prospective]
+    const banners = document.querySelectorAll('.govuk-notification-banner')
+    expect(banners).toHaveLength(datasetsWithNotices.length)
 
-        if (dataset.notice.type === 'due') {
-          expectedHeader = `You must review your ${datasetSlugToReadableName(dataset.dataset).toLowerCase()} register by ${dataset.notice.deadline}`
-        } else if (dataset.notice.type === 'overdue') {
-          expectedHeader = `Your ${datasetSlugToReadableName(dataset.dataset).toLowerCase()} dataset is overdue`
-          expectedHint = `It was due on ${dataset.notice.deadline}`
-        }
-
-        const expectedLinkHref = `/organisations/${params.organisation.organisation}/${dataset.dataset}/get-started`
-        const link = banner.querySelector('.govuk-notification-banner__link')
-
-        if (expectedHint) expect(banner.textContent).toContain(expectedHint)
-        expect(banner.textContent).toContain(expectedHeader)
-        expect(link.getAttribute('href')).toEqual(expectedLinkHref)
-      })
-    }
+    datasetsWithNotices.forEach(({ dataset, notice }, index) => {
+      const banner = banners[index]
+      const name = datasetSlugToReadableName(dataset).toLowerCase()
+      if (notice.type === 'due') {
+        expect(banner.textContent).toContain(`You must review your ${name} register by ${notice.deadline}`)
+      } else {
+        expect(banner.textContent).toContain(`Your ${name} dataset is overdue`)
+        expect(banner.textContent).toContain(`It was due on ${notice.deadline}`)
+      }
+      const link = banner.querySelector('.govuk-notification-banner__link')
+      expect(link.getAttribute('href')).toEqual(`/organisations/${params.organisation.organisation}/${dataset}/get-started`)
+    })
   })
 })
