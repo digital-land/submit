@@ -251,6 +251,7 @@ describe(`LPA Overview Page (seed: ${seed})`, () => {
       expect(statusPrefix.classList.contains('govuk-visually-hidden')).toBe(true)
       expect(statusPrefix.textContent.trim()).toBe('Status:')
       expect(statusPrefix.style.overflow).toBe('auto')
+      expect(statusIndicator.querySelectorAll('.govuk-visually-hidden')).toHaveLength(1)
     })
 
     it(`Renders the correct link on each dataset card for dataset='${dataset.dataset}'`, () => {
