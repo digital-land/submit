@@ -50,7 +50,8 @@ the start.
 - **`/lpa-details`** reads `req.session.checkRequestId`, calls `getRequestData()`, and populates the
   submit sessionModel from the async request params: `requestId`, `lpa` (resolved from the org code
   by the `orgIdToName` filter), `orgId`, `dataset`, `endpoint-url`, and `geomType` where present.
-  Its back link points at `/check/results/:id/1`. It then collects name and email.
+  Its back link points at `/check/results/:id/1`. It collects the user's name
+  and uses their verified sign-in email address, regardless of domain.
 - **`/dataset-details`** collects the documentation URL and licence confirmation, plus geometry type
   for tree datasets.
 - **`/check-answers`** renders every answer on GET; POST does the submission below.
@@ -83,8 +84,8 @@ the user's point of view. In non-production the ticket title is prefixed `[TEST]
 ## Data in, transformations, out
 
 **In** — the submit sessionModel: endpoint URL, dataset, organisation and geometry type carried over
-from the async request params, plus four user-entered values (name, email, documentation URL,
-licence confirmation).
+from the async request params, plus the verified email, name, documentation URL
+and licence confirmation.
 
 **Out** — a Jira ticket with a CSV of the answers attached, an acknowledgement email, and a
 reference number on screen.

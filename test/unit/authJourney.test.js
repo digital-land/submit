@@ -78,6 +78,7 @@ beforeEach(() => {
 })
 
 it.each(['/check/form', '/check/file', '/submit/file'])('preserves verified JWT identity through body parsing at %s', async path => {
+  claims.email = 'person@example.com'
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   vi.stubEnv('AUTH_JWT_PRIVATE_KEY', Buffer.from(privateKey.export({ format: 'pem', type: 'pkcs8' })).toString('base64'))
   vi.stubEnv('AUTHENTICATION_ON', 'true')

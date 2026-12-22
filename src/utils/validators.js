@@ -1,3 +1,5 @@
+import * as v from 'valibot'
+
 /**
  * True if the string parses as a URL with an http or https protocol.
  *
@@ -49,17 +51,10 @@ export const validDocumentationUrl = (urlString) => {
   }
 }
 
-/**
- * True if the address is on a `gov.uk` or `org.uk` domain (including subdomains).
- *
- * Narrower than a general email check by design: provide requests are expected to come
- * from a public body, so a personal address is rejected at the form.
- *
- * @param {string} emailId - trimmed before matching
- * @returns {boolean}
- */
-export const validEmail = (emailId) => {
-  return /^[^@]+@([a-z0-9-]+\.)*(gov|org)\.uk$/i.test(emailId.trim())
+// Sign-in and the read-only contact field accept the same email addresses.
+const emailSchema = v.pipe(v.string(), v.rfcEmail())
+export const validEmail = (email) => {
+  return v.is(emailSchema, email) && email.includes('.', email.indexOf('@'))
 }
 
 /**

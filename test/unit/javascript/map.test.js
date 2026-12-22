@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Map, calculateBoundingBoxFromGeometries, generatePaginatedGeoJsonLinks, generateBoundingBox, createMapFromServerContext, getMapStyle, fallbackMapStyle, resolveOsProxyUrl } from '../../../src/assets/js/map'
+import { Map, calculateBoundingBoxFromGeometries, organisationTileFilter, generateBoundingBox, createMapFromServerContext, getMapStyle, fallbackMapStyle, resolveOsProxyUrl } from '../../../src/assets/js/map'
 import parse from 'wellknown'
 import * as maplibregl from 'maplibre-gl'
 
@@ -243,30 +243,46 @@ describe('map.js', () => {
     })
   })
 
-  describe('generatePaginatedGeoJsonLinks extended tests', () => {
-    it('should handle missing or malformed pagination links', async () => {
-      global.fetch.mockResolvedValueOnce({
-        json: () => Promise.resolve({ links: { last: 'http://example.com/geojson?offset=NaN&limit=20' } })
-      })
-
-      const result = await generatePaginatedGeoJsonLinks('http://example.com/geojson')
-
-      expect(result).toEqual(['http://example.com/geojson'])
+  describe('organisationTileFilter', () => {
+    it('matches the organisation, whether the tile stores it as a string or a number', () => {
+      expect(organisationTileFilter(314, '')).toEqual([
+        'all',
+        ['==', ['to-string', ['get', 'organisation-entity']], '314']
+      ])
     })
 
-    it('should correctly generate links when only partial pagination is present', async () => {
-      global.fetch.mockResolvedValueOnce({
-        json: () => Promise.resolve({ links: { last: 'http://example.com/geojson?limit=500&offset=1500' } })
-      })
-
-      const result = await generatePaginatedGeoJsonLinks('http://example.com/geojson')
-
-      expect(result).toEqual([
-        'http://example.com/geojson',
-        'http://example.com/geojson?offset=500',
-        'http://example.com/geojson?offset=1000',
-        'http://example.com/geojson?offset=1500'
+    it.each(['some', 'authoritative'])('also matches quality %s', (authority) => {
+      expect(organisationTileFilter('314', authority)).toEqual([
+        'all',
+        ['==', ['to-string', ['get', 'organisation-entity']], '314'],
+        ['==', ['get', 'quality'], authority]
       ])
+    })
+  })
+
+  describe('addVectorTilesToMap', () => {
+    it('adds a vector source and filtered layers the popup can find', () => {
+      const map = new Map({ containerId: 'map', data: [], interactive: true, wktFormat: true })
+      map.firstMapLayerId = 'symbol-layer'
+      map.map.addSource.mockClear()
+      map.map.addLayer.mockClear()
+      const filter = organisationTileFilter(314, '')
+
+      map.addVectorTilesToMap({ url: 'https://tiles.example/tree/{z}/{x}/{y}.pbf', sourceLayer: 'tree', filter })
+
+      expect(map.map.addSource).toHaveBeenCalledWith('geometry-tiles', expect.objectContaining({
+        type: 'vector',
+        tiles: ['https://tiles.example/tree/{z}/{x}/{y}.pbf'],
+        minzoom: 6,
+        maxzoom: 15
+      }))
+      const layers = map.map.addLayer.mock.calls.map(([layer]) => layer)
+      expect(layers.map(l => l.id)).toEqual(['geometry-tiles', 'geometry-tiles-point', 'geometry-tiles-border'])
+      for (const layer of layers) {
+        expect(layer['source-layer']).toBe('tree')
+        expect(layer.minzoom).toBe(6)
+        expect(layer.filter[2]).toEqual(filter)
+      }
     })
   })
 
@@ -358,6 +374,47 @@ describe('map.js', () => {
         limitMaxZoom: false
       })
     })
+    it('should draw vector tiles filtered to the organisation when given a tile URL', async () => {
+      global.window.serverContext = {
+        containerId: 'map',
+        mapTilesUrl: 'https://tiles.example/tree/{z}/{x}/{y}.pbf',
+        dataset: 'tree',
+        organisationEntity: 314,
+        authority: 'authoritative'
+      }
+
+      const map = await createMapFromServerContext()
+
+      expect(map).toBeInstanceOf(Map)
+      expect(map.opts.wktFormat).toBe(false)
+      expect(map.opts.vectorTiles).toEqual({
+        url: 'https://tiles.example/tree/{z}/{x}/{y}.pbf',
+        sourceLayer: 'tree',
+        filter: organisationTileFilter(314, 'authoritative')
+      })
+    })
+
+    it.each([
+      ['the records', { features: [{ geometry: { coordinates: [-2, 53] } }, { geometry: { coordinates: [-1, 54] } }] }, [[-2, 53], [-1, 54]]],
+      ['England when there are no records', { features: [] }, [[-6.4, 49.9], [1.8, 55.8]]]
+    ])('should fit the map to %s when the boundary is missing', async (_, records, expected) => {
+      global.fetch
+        .mockResolvedValueOnce({ status: 204 })
+        .mockResolvedValueOnce({ json: () => Promise.resolve({ error: 'no boundary' }) })
+        .mockResolvedValueOnce({ json: () => Promise.resolve(records) })
+      global.window.serverContext = {
+        containerId: 'map',
+        mapTilesUrl: 'https://tiles.example/tree/{z}/{x}/{y}.pbf',
+        boundaryGeoJsonUrl: '/api/lpa-boundary/local-authority:KEN',
+        dataset: 'tree',
+        organisationEntity: 183
+      }
+
+      const map = await createMapFromServerContext()
+
+      expect(map.opts.boundingBox).toEqual(expected)
+    })
+
     it('should default limitMaxZoom to false if dataset page', async () => {
       global.window.serverContext = {
         containerId: 'map',
