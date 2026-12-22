@@ -46,13 +46,13 @@
         {% set totalIssues = (dataset.issueCount or 0) + (dataset.endpointErrorCount or 0) %}
         <p>There {{ "is" | pluralise(totalIssues) }} {{ totalIssues }} {{ "issue" | pluralise(totalIssues) }} in this dataset</p>
       {% else %}
-        <p>Endpoint URL submitted</p>
+        <p>Endpoint URL submitted </p>
       {% endif %}
     </div>
   </div>
 
   <div class="govuk-task-list__status">
-    <span style="color: transparent">Status: </span>
+    <span class="govuk-visually-hidden" style="overflow: auto !important;">Status: </span>
     {{govukTag({
     text: "Not provided" if dataset.status == "Not submitted" else dataset.status,
     classes: dataset.status | statusToTagClass

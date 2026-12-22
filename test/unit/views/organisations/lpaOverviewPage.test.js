@@ -248,8 +248,9 @@ describe(`LPA Overview Page (seed: ${seed})`, () => {
       const statusIndicator = datasetCard.querySelector('.govuk-task-list__status')
       expect(statusIndicator.textContent.trim()).toContain(expectedStatus)
       const statusPrefix = statusIndicator.querySelector('span[style]')
+      expect(statusPrefix.classList.contains('govuk-visually-hidden')).toBe(true)
       expect(statusPrefix.textContent.trim()).toBe('Status:')
-      expect(statusPrefix.style.color).toBe('transparent')
+      expect(statusPrefix.style.overflow).toBe('auto')
     })
 
     it(`Renders the correct link on each dataset card for dataset='${dataset.dataset}'`, () => {
