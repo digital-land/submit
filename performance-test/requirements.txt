@@ -14,7 +14,7 @@ brotli==1.2.1
     #   geventhttpclient
 build==1.2.1
     # via pip-tools
-certifi==2024.2.2
+certifi==2026.10.18
     # via
     #   geventhttpclient
     #   requests
