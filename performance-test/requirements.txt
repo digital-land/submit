@@ -79,7 +79,7 @@ pyproject-hooks==1.0.0
     #   pip-tools
 pyzmq==26.0.2
     # via locust
-requests==2.31.0
+requests==2.33.0
     # via locust
 roundrobin==0.0.4
     # via locust
