@@ -33,7 +33,7 @@ flask==3.0.3
     #   flask-cors
     #   flask-login
     #   locust
-flask-cors==4.0.0
+flask-cors==6.0.0
     # via locust
 flask-login==0.6.3
     # via locust
@@ -102,6 +102,7 @@ urllib3==2.2.1
 werkzeug==3.0.2
     # via
     #   flask
+    #   flask-cors
     #   flask-login
     #   locust
 wheel==0.43.0
