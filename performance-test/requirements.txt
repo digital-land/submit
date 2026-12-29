@@ -47,7 +47,7 @@ greenlet==3.0.3
     # via gevent
 har2locust==0.9.1
     # via -r requirements.in
-idna==3.7
+idna==3.15
     # via requests
 itsdangerous==2.2.0
     # via flask
