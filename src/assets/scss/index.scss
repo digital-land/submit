@@ -368,3 +368,8 @@ $app-hover-dark-background: #dddcdb;
 .govuk-error-summary span.column-name {
   font-weight: bold;
 }
+
+.govuk-visually-hidden::before,
+.govuk-visually-hidden::after {
+    content: none !important;
+}
