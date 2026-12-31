@@ -3,12 +3,13 @@ import { setupNunjucks } from '../../../../src/serverSetup/nunjucks.js'
 
 const nunjucks = setupNunjucks({ datasetNameMapping: new Map() })
 
-const renderError = (errorDetail, organisation = {}) => nunjucks.render('check/error-redirect.html', {
+const renderError = (errorDetail, organisation = {}, context = {}) => nunjucks.render('check/error-redirect.html', {
   err: {
     message: 'A user-facing message that may change',
     errorDetail,
     ...organisation
-  }
+  },
+  ...context
 })
 
 describe('check error redirect page', () => {
@@ -28,11 +29,20 @@ describe('check error redirect page', () => {
     expect(html).toContain('host the URL on a server that does not block access due to set permissions')
     expect(html).toContain('remove any bot protection that blocks automated downloads')
     expect(html).toContain('returned a 403 response')
-    expect(html).toContain('href="/check/ip-address-information/email"')
     expect(html).toContain('digitalland@communities.gov.uk')
     expect(html).toContain('href="/organisations/local-authority%3AABC"')
     expect(html).toContain('Return to Example Council overview')
     expect(html).not.toContain('There’s a problem')
+  })
+
+  it.each([
+    [true, 'We can send them to your work email address', '/check/ip-address-information/send'],
+    [false, 'verify your work email address by signing in to Internal Access', '/auth/login?returnTo=/check/ip-address-information/send']
+  ])('offers the right next step on the 403 page when signedIn is %s', (signedIn, text, href) => {
+    const html = renderError({ errCode: '403' }, {}, { signedIn })
+
+    expect(html).toContain(text)
+    expect(html).toContain(`href="${href}"`)
   })
 
   it('uses the content type for HTML responses', () => {

@@ -139,16 +139,6 @@ export const DeadlineNoticeField = v.strictObject({
   deadline: v.string()
 })
 
-export const IntegerOrStringToInteger = v.pipe(
-  v.union([
-    v.pipe(v.string(), v.nonEmpty()),
-    v.number()
-  ]),
-  v.transform(Number),
-  v.number(),
-  v.integer()
-)
-
 const IssueSpecification = v.optional(v.looseObject({
   datasetField: NonEmptyString,
   field: NonEmptyString,
@@ -312,7 +302,8 @@ export const OrgEndpointError = v.strictObject({
   dataset: DatasetNameField,
   errorData: v.strictObject({
     endpoint_url: Url,
-    http_status: v.optional(IntegerOrStringToInteger),
+    // Datasette returns the status as text, and it is empty when there was no HTTP response.
+    http_status: v.nullish(v.union([v.string(), v.number()])),
     latest_log_entry_date: DateString,
     latest_200_date: v.optional(DateString)
   })

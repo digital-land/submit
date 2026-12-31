@@ -11,6 +11,8 @@ import { configureAuth, getAuthHeaders } from '../../src/services/asyncAuth.js'
 import request from 'supertest'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createAuthRouter } from '../../src/routes/auth.js'
+import ipInformation from '../../src/routes/ipInformation.js'
+import { sendIpInformation } from '../../src/services/ipInformationService.js'
 import { createRequireUser, createOptionalUser, requireSameOrigin } from '../../src/middleware/auth.middleware.js'
 import { currentUser, identityFromClaims, tokenFingerprint } from '../../src/services/userIdentity.js'
 import { InvalidAccessTokenError, IdentityProviderUnavailableError, InteractionRequiredError } from '../../src/services/oidc.js'
@@ -23,6 +25,7 @@ let app
 let providerError
 let finishCalls
 let duringFinish
+vi.mock('../../src/services/ipInformationService.js', () => ({ sendIpInformation: vi.fn() }))
 vi.mock('../../src/utils/orgIdToName.js', () => ({
   orgIdToName: id => id === 'local-authority:NET' ? 'Newcastle City Council' : id
 }))
@@ -192,6 +195,37 @@ it.each([
 ])('rejects an unsafe header sign-in destination %j', async ({ returnTo }) => {
   await agent.get('/auth').query({ returnTo })
   await agent.get('/auth/login')
+  expect((await agent.get('/auth/callback?code=code&state=state')).headers.location).toBe('/check/dataset')
+})
+
+it('emails the IP information to the verified address after signing in from the dashboard 403 page', async () => {
+  const sendPath = '/check/ip-address-information/send'
+  app.get('/dashboard-403', (req, res) => {
+    req.session.ipInformation = { organisationId: 'local-authority:NET', organisationName: 'Newcastle City Council' }
+    res.sendStatus(200)
+  })
+  app.use('/check/ip-address-information', ipInformation)
+  await agent.get('/check/dataset') // leaves an earlier destination, which returnTo must replace
+  await agent.get('/dashboard-403')
+  await agent.get('/auth/login').query({ returnTo: sendPath })
+  expect((await agent.get('/auth/callback?code=code&state=state')).headers.location).toBe(sendPath)
+  expect(sendIpInformation).not.toHaveBeenCalled()
+
+  const sent = await agent.get(sendPath)
+  expect(sent.headers.location).toBe('/check/ip-address-information/confirmation')
+  expect(sendIpInformation).toHaveBeenCalledExactlyOnceWith(claims.email)
+  expect((await agent.get(sent.headers.location)).body).toEqual({
+    template: 'check/ip-information-confirmation.html',
+    email: claims.email,
+    options: { orgId: 'local-authority:NET', lpa: 'Newcastle City Council' }
+  })
+  const sessions = await new Promise((resolve, reject) => store.all((err, data) => err ? reject(err) : resolve(data)))
+  expect(JSON.stringify(sessions)).toContain('"sent":true')
+  expect(JSON.stringify(sessions)).not.toContain(claims.email)
+})
+
+it('rejects an unsafe direct sign-in destination', async () => {
+  await agent.get('/auth/login').query({ returnTo: 'https://evil.org' })
   expect((await agent.get('/auth/callback?code=code&state=state')).headers.location).toBe('/check/dataset')
 })
 

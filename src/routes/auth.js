@@ -43,6 +43,8 @@ export function createAuthRouter ({ oidc = createOidc() } = {}) {
     res.render('auth/intro.html', { organisationName, signedInEmail: res.locals.signedInEmail, continueUrl: res.locals.signedIn ? path : '/auth/login', options: { lastPage: req.session.authBackTo || '/' } })
   }))
   router.get('/login', wrap(async (req, res) => {
+    // Pages that explain sign-in themselves link here directly, skipping the intro page.
+    if (req.query.returnTo !== undefined) req.session.authReturnTo = safeReturnPath(req.query.returnTo)
     try {
       await startLogin(req, res)
     } catch {

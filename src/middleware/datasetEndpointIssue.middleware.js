@@ -4,7 +4,7 @@ import {
   getDatasetTaskListError,
   validateOrgAndDatasetQueryParams, validateQueryParams
 } from './common.middleware.js'
-import { fetchOne, renderTemplate } from './middleware.builders.js'
+import { fetchOne } from './middleware.builders.js'
 import '../types/datasette.js'
 
 const fetchOrgInfoWithStatGeo = fetchOne({
@@ -75,29 +75,22 @@ const validateEndpointQueryParam = validateQueryParams({
   })
 })
 
-const getDatasetTaskList403Error = renderTemplate({
-  templateParams: (req) => ({
-    err: {
-      message: 'We cannot access your endpoint URL',
-      errorDetail: { errCode: '403' },
-      organisationId: req.orgInfo.organisation,
-      organisationName: req.orgInfo.name
-    }
-  }),
-  template: 'check/error-redirect.html',
-  handlerName: 'getDatasetTaskList403Error'
-})
-
+/**
+ * Middleware. Chooses which page an endpoint error task shows, based on the endpoint's latest status:
+ * - 403: "We cannot access your endpoint URL", shared with Check, which offers our IP addresses
+ * - anything else: the generic "Error accessing endpoint URL" page
+ */
 export const renderDatasetEndpointIssueError = (req, res, next) => {
-  if (String(req.source.status) === '403') {
-    req.session.ipInformation = {
-      organisationId: req.orgInfo.organisation,
-      organisationName: req.orgInfo.name
-    }
-    return getDatasetTaskList403Error(req, res, next)
-  }
+  const accessBlocked = String(req.source.status) === '403'
+  if (!accessBlocked) return getDatasetTaskListError(req, res, next)
 
-  return getDatasetTaskListError(req, res, next)
+  const { organisation: organisationId, name: organisationName } = req.orgInfo
+  req.session.ipInformation = { organisationId, organisationName }
+  // The page depends on the session and on whether the user is signed in.
+  res.set('Cache-Control', 'no-store')
+  res.render('check/error-redirect.html', {
+    err: { errorDetail: { errCode: '403' }, organisationId, organisationName }
+  })
 }
 
 export default [
