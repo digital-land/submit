@@ -1,6 +1,4 @@
 User-agent: *
 Disallow: /auth
-Disallow: /check/status
-Disallow: /check/results
-Disallow: /organisations/*
-Allow: /organisations/*/overview
+Disallow: /check
+Disallow: /submit
