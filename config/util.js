@@ -46,6 +46,7 @@ export const ConfigSchema = v.object({
   ),
   url: Url,
   mainWebsiteUrl: Url,
+  filesUrl: Url,
   serviceName: NonEmptyString,
   serviceNames: v.object({
     check: NonEmptyString,

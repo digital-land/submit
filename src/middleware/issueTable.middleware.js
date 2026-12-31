@@ -15,7 +15,7 @@ import { onlyIf, renderTemplate } from './middleware.builders.js'
 import * as v from 'valibot'
 import { entryIssueGroups } from '../utils/utils.js'
 import { splitByLeading } from '../utils/table.js'
-import { scopeTaskResource, issueMatchesEntry } from './taskResource.middleware.js'
+import { fetchTaskResourcePage, isDatasetPage, scopeTaskResource, issueMatchesEntry } from './taskResource.middleware.js'
 import { taskPath } from '../utils/datasetTasks.js'
 import nunjucks from 'nunjucks'
 
@@ -52,6 +52,7 @@ const rowHasError = (row) => {
  * @param {function(any): boolean} [req.rowFilter] predicate taking a single row
  * @param {Object[]} req.issueEntities entities
  * @param {string[]} req.uniqueDatasetFields
+ * @param {Object} [req.taskSource] set on endpoint task pages, where `issueEntities` is already a single page
  * @param {Object} req.dataRange conforming to `src/routes/schemasjs:dataRangeParams`.
  * @param {string} req.baseSubpath URL path prefix
  * @param {Object} req.tableParams OUT value
@@ -71,6 +72,7 @@ export const prepareTableParams = (req, res, next) => {
     if (issue.field && !isDisplayed) orderedFields.push(issue.field)
   }
 
+  const firstRow = req.taskSource ? dataRange.minRow : 0
   const allRows = issueEntities.map((entity, index) => ({
     columns: Object.fromEntries(orderedFields.map((field) => {
       const issue = issues.find(issue => issueMatchesEntry(issue, entity) && (issue.field === field || issue.replacement_field === field))
@@ -79,7 +81,7 @@ export const prepareTableParams = (req, res, next) => {
       const isGeometry = field === 'point' || field === 'geometry'
       if (field === 'reference') {
         return [field, {
-          html: `<a href="${nunjucks.lib.escape(`${baseSubpath}/entity/${index + 1}`)}">${nunjucks.lib.escape(String(value ?? ''))}</a>`,
+          html: `<a href="${nunjucks.lib.escape(`${baseSubpath}/entity/${firstRow + index + 1}`)}">${nunjucks.lib.escape(String(value ?? ''))}</a>`,
           // plain-text reference for the map data (the link above is for the table only)
           referenceText: value == null ? undefined : String(value),
           error: errorMessage
@@ -104,7 +106,7 @@ export const prepareTableParams = (req, res, next) => {
   }))
 
   const rowsWithErrors = allRows.filter(rowFilter)
-  const rowsPaginated = rowsWithErrors.slice(dataRange.minRow, dataRange.maxRow)
+  const rowsPaginated = req.taskSource ? rowsWithErrors : rowsWithErrors.slice(dataRange.minRow, dataRange.maxRow)
 
   req.tableParams = {
     columns: orderedFields,
@@ -174,6 +176,17 @@ export const getIssueTable = renderTemplate({
   handlerName: 'getIssueTable'
 })
 
+/*
+ * This chain serves two kinds of route:
+ * - endpoint task pages (`.../endpoint/:endpoint/resource/:resourceId/:issue_type/:issue_field`), which the task list
+ *   links to. `req.taskSource` is set and `fetchTaskResourcePage` loads everything they need.
+ * - dataset-wide pages (`.../:issue_type/:issue_field`), the older routes. Every step wrapped in `isDatasetPage`, and
+ *   the Datasette issue query in `processRelevantIssuesMiddlewares`, is only for these.
+ *
+ * The dataset-wide pages shouldn't really be needed any more. They are only linked to when the task list can't match a
+ * task to one active endpoint (see `sourceForTask`), and from old bookmarks. Once that case is handled, the
+ * `isDatasetPage` steps can go.
+ */
 export default [
   onlyIf(issueTypeAndFieldShouldRedirect, redirectToEntityView),
   validateIssueTableQueryParams,
@@ -182,12 +195,13 @@ export default [
   fetchResources,
   onlyIf(req => !!req.params.endpoint, fetchSources),
   scopeTaskResource,
-  ...processEntitiesMiddlewares,
+  fetchTaskResourcePage(config.tablePageLength),
+  ...processEntitiesMiddlewares.map(middleware => onlyIf(isDatasetPage, middleware)),
   ...processRelevantIssuesMiddlewares,
   ...processSpecificationMiddlewares,
   onlyIf(notIssueHasEntity, redirectToEntityView),
-  filterOutEntitiesWithoutIssues,
-  setRecordCount,
+  onlyIf(isDatasetPage, filterOutEntitiesWithoutIssues),
+  onlyIf(isDatasetPage, setRecordCount),
   getSetDataRange(config.tablePageLength),
   show404IfPageNumberNotInRange,
   getSetBaseSubPath(),

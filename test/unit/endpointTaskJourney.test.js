@@ -6,10 +6,12 @@ import organisations from '../../src/routes/organisations.js'
 import { setupNunjucks } from '../../src/serverSetup/nunjucks.js'
 import datasette from '../../src/services/datasette.js'
 import platformApi from '../../src/services/platformApi.js'
+import filesApi from '../../src/services/filesApi.js'
 import config from '../../config/index.js'
 
 vi.mock('../../src/services/datasette.js', () => ({ default: { runQuery: vi.fn().mockResolvedValue({ formattedData: [] }) } }))
 vi.mock('../../src/services/platformApi.js', () => ({ default: { fetchTasks: vi.fn(), fetchEntities: vi.fn(), fetchAllEntities: vi.fn() } }))
+vi.mock('../../src/services/filesApi.js', () => ({ default: { fetchResourceIssues: vi.fn(), fetchEntityRows: vi.fn() } }))
 vi.mock('../../src/utils/redisLoader.js', () => ({
   getOrganisationList: vi.fn().mockResolvedValue([{ organisation: 'local-authority:TST' }]),
   getRedisClient: vi.fn().mockResolvedValue(null)
@@ -25,6 +27,8 @@ const sources = [
   { endpoint: EA, resource: RA, endpoint_url: 'https://example.com/a.csv', endpoint_entry_date: '2026-01-01', status: 200 },
   { endpoint: EH, resource: RC, endpoint_url: 'https://example.com/healthy.csv', endpoint_entry_date: '2026-02-01', status: 200 }
 ]
+
+const entryNumbers = Array.from({ length: config.tablePageLength + 1 }, (_, i) => i + 1)
 
 function app () {
   const app = express()
@@ -51,7 +55,7 @@ beforeEach(() => {
       count: 2
     }
   })
-  datasette.runQuery.mockImplementation(async (sql, database, params = {}) => {
+  datasette.runQuery.mockImplementation(async sql => {
     let rows = []
     if (sql.includes('FROM organisation') || sql.includes('from organisation WHERE')) {
       rows = [{ name: 'Test Council', organisation: 'local-authority:TST', entity: 100, statistical_geography: 'E12345678' }]
@@ -61,17 +65,6 @@ beforeEach(() => {
       rows = sources.map(source => ({ ...source, dataset: 'tree', entry_count: 2 }))
     } else if (sql.includes('WITH RankedEndpoints')) {
       rows = sources
-    } else if (sql.includes('FROM fact_resource fr JOIN fact')) {
-      // The same entity exists in both endpoints, with different supplied values.
-      const label = params.resource === RA ? 'Endpoint A' : 'Endpoint B'
-      rows = Array.from({ length: config.tablePageLength + 1 }, (_, i) => i + 1).flatMap(i => [
-        { entity: i, entry_number: i, field: 'reference', value: `${label} reference ${i}` },
-        { entity: i, entry_number: i, field: 'name', value: 'Processed name' },
-        { entity: i, entry_number: i, field: 'description', value: `${label} description ${i}` },
-        { entity: i, entry_number: i, field: 'point', value: params.resource === RA ? 'POINT (-1 52)' : 'POINT (-2 53)' }
-      ])
-    } else if (sql.includes('FROM issue') && sql.includes('resource = :resource')) {
-      rows = Array.from({ length: config.tablePageLength + 1 }, (_, i) => ({ entity: i + 1, entry_number: i + 1, field: 'name', issue_type: 'missing value', message: 'Enter a name', value: '' }))
     } else if (sql.includes('FROM dataset_resource') || sql.includes('SELECT entry_count FROM dataset_resource')) {
       rows = [{ resource: RA, entry_count: 2 }]
     } else if (sql.includes('count(*) AS count') || sql.includes('COUNT(*) as count')) {
@@ -82,6 +75,20 @@ beforeEach(() => {
       rows = ['reference', 'name', 'description', 'point'].map(field => ({ field }))
     }
     return { formattedData: rows }
+  })
+  filesApi.fetchResourceIssues.mockResolvedValue(entryNumbers.map(i => ({ entity: `${i}`, entry_number: i, field: 'name', issue_type: 'missing value', message: 'Enter a name', value: '' })))
+  filesApi.fetchEntityRows.mockImplementation(async ({ entity, resource }) => {
+    // The same entity exists in both endpoints, with different supplied values.
+    const label = resource === RA ? 'Endpoint A' : 'Endpoint B'
+    return [{
+      entry_number: Number(entity),
+      fields: {
+        reference: `${label} reference ${entity}`,
+        name: 'Processed name',
+        description: `${label} description ${entity}`,
+        point: resource === RA ? 'POINT (-1 52)' : 'POINT (-2 53)'
+      }
+    }]
   })
 })
 
@@ -118,7 +125,16 @@ describe('endpoint task journey', () => {
     expect(next).toBe(`${scoped}/2`)
     const second = await agent.get(next)
     expect(second.status, second.text).toBe(200)
-    expect(second.text).toContain(`Endpoint A description ${config.tablePageLength + 1}`)
+    const last = config.tablePageLength + 1
+    expect(second.text).toContain(`Endpoint A description ${last}`)
+    // links carry on from the previous page, and open the record they were on
+    const recordLink = new JSDOM(second.text).window.document.querySelector('table a').getAttribute('href')
+    expect(recordLink).toBe(`${scoped}/entity/${last}`)
+    const lastDetail = await agent.get(recordLink)
+    expect(lastDetail.status, lastDetail.text).toBe(200)
+    expect(lastDetail.text).toContain(`Endpoint A description ${last}`)
+    expect((await agent.get(`${scoped}/3`)).status).toBe(404)
+    expect((await agent.get(`${scoped}/entity/${last + 1}`)).status).toBe(404)
     const detail = await agent.get(`${scoped}/entity/2`)
     expect(detail.status, detail.text).toBe(200)
     expect(detail.text).toContain('Endpoint A description 2')
@@ -128,11 +144,11 @@ describe('endpoint task journey', () => {
   })
 
   it.each([false, true])('uses full-width issue context only when a map is displayed: %s', async hasMap => {
-    const query = datasette.runQuery.getMockImplementation()
-    datasette.runQuery.mockImplementation(async (...args) => {
-      const result = await query(...args)
-      if (!hasMap) result.formattedData = result.formattedData.filter(row => row.field !== 'point')
-      return result
+    const fetchRows = filesApi.fetchEntityRows.getMockImplementation()
+    filesApi.fetchEntityRows.mockImplementation(async (...args) => {
+      const rows = await fetchRows(...args)
+      if (!hasMap) rows.forEach(row => delete row.fields.point)
+      return rows
     })
     const response = await request(app()).get(scoped)
     expect(response.status, response.text).toBe(200)
@@ -141,6 +157,21 @@ describe('endpoint task journey', () => {
     expect(context.className).toBe(hasMap ? 'govuk-grid-column-full' : 'govuk-grid-column-two-thirds')
     expect(context.querySelector('a[href="https://example.com/a.csv"]')).not.toBeNull()
     expect(!!document.querySelector('#map')).toBe(hasMap)
+  })
+
+  it('shows an error page when the resource files cannot be loaded', async () => {
+    filesApi.fetchEntityRows.mockRejectedValue(new Error('timed out'))
+    expect((await request(app()).get(scoped)).status).toBe(500)
+    filesApi.fetchResourceIssues.mockRejectedValue(new Error('403'))
+    expect((await request(app()).get(`${scoped}/entity/1`)).status).toBe(500)
+  })
+
+  it('redirects to the entry page when no issue has an entity', async () => {
+    filesApi.fetchResourceIssues.mockResolvedValue([{ entity: '', entry_number: 1, field: 'name', issue_type: 'missing value' }])
+    const response = await request(app()).get(scoped)
+    expect(response.status).toBe(302)
+    expect(response.headers.location).toBe(`${scoped}/entry`)
+    expect(filesApi.fetchEntityRows).not.toHaveBeenCalled()
   })
 
   it('retains endpoint context when redirecting to an entry-level issue', async () => {

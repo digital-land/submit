@@ -91,7 +91,11 @@ the worked examples.
 `datasetTasks.js` shares task selection and totals across dataset tabs. Assign
 endpoint numbers before hiding healthy endpoints to retain gaps in the numbering.
 `taskResource.middleware.js` validates endpoint/resource ownership against active
-sources (stale links return 404) and reads processed resource facts rather than
-combined entities. Preserve both IDs through navigation and entry numbers when
+sources (stale links return 404). `fetchTaskResourcePage` then reads the resource's
+issues from its published issue CSV, and the values for the current page's rows from each
+entity's provenance file, rather than combined entities. Don't read the resource's
+transformed CSV on a request: it can be tens of megabytes. `req.entities` is only the
+current page on these pages, so they don't know the resource's total and never show the
+"all rows" issue message. Preserve both IDs through navigation and entry numbers when
 matching issues. `test/unit/endpointTaskJourney.test.js` covers the real routes
 and templates with stubbed external services.

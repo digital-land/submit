@@ -231,9 +231,9 @@ describe('lpa-overview.middleware', () => {
       expect(ds4.error).toBe(req.datasets[3].error) // Error message should be left untouched
     })
 
-    it('should display a combined count of issues and endpoint errors in the dataset', () => {
+    it('should display the issue count without adding endpoint errors again', () => {
       const req = structuredClone(reqTemplate)
-      req.datasets[1].issueCount = 1
+      req.datasets[1].issueCount = 3
       req.datasets[1].endpointErrorCount = 2
       const res = { render: vi.fn() }
 
@@ -329,6 +329,26 @@ describe('lpa-overview.middleware', () => {
 
       expect(req.datasets[0].error).toBeUndefined()
       expect(req.datasets[0].status).toBe('Live')
+    })
+  })
+
+  describe('prepareDatasetObjects() task counts', () => {
+    const active = { endpoint: 'active', resource: 'current', latest_status: '200' }
+    const broken = { endpoint: 'broken', resource: '', latest_status: '404' }
+    const task = (endpoint, resource) => ({
+      endpoint, resource, details: { issue_type: 'missing value', field: 'event-date' }
+    })
+
+    it.each([
+      ['a task from an ended endpoint', [task('ended', 'old')], [active], 0, 'Live'],
+      ['a task from a superseded resource', [task('active', 'old')], [active], 0, 'Live'],
+      ['a task on the current resource', [task('active', 'current')], [active], 1, 'Needs improving'],
+      ['a dataset level task', [task()], [active], 1, 'Needs improving'],
+      ['a task plus an endpoint error', [task('active', 'current')], [active, broken], 2, 'Needs improving']
+    ])('counts %s as %i', (_, tasks, endpoints, issueCount, status) => {
+      const req = { issues: { datasetA: tasks }, endpoints: { datasetA: endpoints }, availableDatasets: ['datasetA'], datasetAuthority: {} }
+      prepareDatasetObjects(req, {}, () => {})
+      expect(req.datasets[0]).toMatchObject({ issueCount, status })
     })
   })
 

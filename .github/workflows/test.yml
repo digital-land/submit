@@ -10,10 +10,11 @@ on:
         default: 'development'
         type: string
     secrets:
+      # Optional because Dependabot-triggered runs can't read Actions secrets
       DEPLOY_DOCKER_REPOSITORY:
-        required: true
+        required: false
       DEPLOY_AWS_ROLE_ARN:
-        required: true
+        required: false
 
 jobs:
   test:
@@ -43,12 +44,15 @@ jobs:
         run: npm run lint
       - name: Test documentation generates without errors
         run: npm run generate:docs
+      # Dependabot has no AWS credentials, so it pulls the public ECR images anonymously
       - uses: aws-actions/configure-aws-credentials@v6
+        if: github.actor != 'dependabot[bot]'
         with:
           role-to-assume: ${{ secrets.DEPLOY_AWS_ROLE_ARN }}
           aws-region: eu-west-2
 
       - name: Login to Amazon ECR Public
+        if: github.actor != 'dependabot[bot]'
         uses: aws-actions/amazon-ecr-login@v2
         env:
           AWS_REGION: us-east-1

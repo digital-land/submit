@@ -14,8 +14,8 @@ Two audiences use it differently: people iterating on a file until it is clean, 
 further, and people preparing an endpoint to provide, for whom the check is the gate. The journey
 is the same; only the ending differs.
 
-Check and Submit require Internal Access sign-in with a verified `gov.uk` email
-address. Dashboards and guidance remain public.
+Check and Submit accept a verified email address from any domain through
+Internal Access. Dashboards and guidance remain public.
 The sign-in page shows the verified email when an existing sign-in is available,
 or instructions for signing in otherwise.
 

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
+import { validEmail } from '../utils/validators.js'
 
 export const userContext = new AsyncLocalStorage()
 export const ACCESS_TOKEN_COOKIE = 'submit_access_token'
@@ -13,9 +14,8 @@ export function authenticationDisabled () {
 export function identityFromClaims (claims, now = Date.now()) {
   if (typeof claims?.sub !== 'string' || !claims.sub.trim() ||
       typeof claims.iss !== 'string' || !claims.iss ||
-      claims.email_verified !== true || typeof claims.email !== 'string' ||
-      !/^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*gov\.uk$/i.test(claims.email)) {
-    throw new Error('A verified gov.uk email address is required')
+      claims.email_verified !== true || !validEmail(claims.email)) {
+    throw new Error('A verified email address is required')
   }
   return { sub: claims.sub, issuer: claims.iss, email: claims.email, expiresAt: now + 8 * 60 * 60 * 1000 }
 }

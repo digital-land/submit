@@ -1,5 +1,5 @@
 # Shared runtime for build and production
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-trixie-slim AS base
 
 RUN apt-get update \

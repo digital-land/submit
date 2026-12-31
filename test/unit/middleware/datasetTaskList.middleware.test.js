@@ -1,10 +1,12 @@
 import * as v from 'valibot'
 import * as S from '../../../src/routes/schemas.js'
-import { describe, it, vi, expect } from 'vitest'
-import { prepareDatasetTaskListTemplateParams, prepareTasks, entityOutOfBoundsMessage } from '../../../src/middleware/datasetTaskList.middleware.js'
+import { beforeEach, describe, it, vi, expect } from 'vitest'
+import { prepareDatasetTaskListTemplateParams, prepareTasks, entityOutOfBoundsMessage, fetchTaskEntryCounts } from '../../../src/middleware/datasetTaskList.middleware.js'
 import performanceDbApi from '../../../src/services/performanceDbApi.js'
+import datasette from '../../../src/services/datasette.js'
 
 vi.mock('../../../src/services/performanceDbApi.js')
+vi.mock('../../../src/services/datasette.js')
 
 describe('datasetTaskList.middleware.js', () => {
   describe('prepareDatasetTaskListTemplateParams', () => {
@@ -38,6 +40,79 @@ describe('datasetTaskList.middleware.js', () => {
     })
   })
 
+  describe('fetchTaskEntryCounts', () => {
+    beforeEach(() => vi.clearAllMocks())
+
+    const task = (resource, endpoint) => ({ resource, endpoint, details: { issue_type: 'missing value', field: 'name', count: 1 } })
+    const sources = [
+      { endpoint: 'e1', resource: 'aa1', status: 200 },
+      { endpoint: 'e2', resource: 'bb2', status: 200 },
+      { endpoint: 'e3', resource: "x' OR '1'='1", status: 200 }
+    ]
+
+    it('looks up only the resources of current tasks, once each, in one query', async () => {
+      datasette.runQuery.mockResolvedValue({ formattedData: [{ resource: 'aa1', entry_count: 10 }, { resource: 'bb2', entry_count: 20 }] })
+      const req = {
+        params: { dataset: 'tree' },
+        sources,
+        tasks: { tasks: [task('aa1', 'e1'), task('aa1', 'e1'), task('bb2', 'e2'), task('cc3', 'e1')] }
+      }
+      const next = vi.fn()
+
+      await fetchTaskEntryCounts(req, {}, next)
+
+      expect(datasette.runQuery).toHaveBeenCalledTimes(1)
+      expect(datasette.runQuery).toHaveBeenCalledWith(
+        "SELECT resource, entry_count FROM dataset_resource WHERE resource IN ('aa1', 'bb2')",
+        'tree'
+      )
+      expect(req.taskEntryCounts).toEqual([{ resource: 'aa1', entry_count: 10 }, { resource: 'bb2', entry_count: 20 }])
+      expect(next).toHaveBeenCalledWith()
+    })
+
+    it('leaves out a resource that is not a hash', async () => {
+      const req = { params: { dataset: 'tree' }, sources, tasks: { tasks: [task("x' OR '1'='1", 'e3')] } }
+      const next = vi.fn()
+
+      await fetchTaskEntryCounts(req, {}, next)
+
+      expect(datasette.runQuery).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+    })
+
+    it('makes no query when there are no tasks', async () => {
+      const req = { params: { dataset: 'tree' }, sources, tasks: { tasks: [] } }
+      const next = vi.fn()
+
+      await fetchTaskEntryCounts(req, {}, next)
+
+      expect(datasette.runQuery).not.toHaveBeenCalled()
+      expect(req.taskEntryCounts).toBeUndefined()
+      expect(next).toHaveBeenCalledWith()
+    })
+
+    it('makes no query when the data is not authoritative', async () => {
+      const req = { params: { dataset: 'tree' }, authority: 'some', sources, tasks: { tasks: [task('aa1', 'e1')] } }
+      const next = vi.fn()
+
+      await fetchTaskEntryCounts(req, {}, next)
+
+      expect(datasette.runQuery).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+    })
+
+    it('passes a failed query to the error handler', async () => {
+      const error = new Error('timeout')
+      datasette.runQuery.mockRejectedValue(error)
+      const req = { params: { dataset: 'tree' }, sources, tasks: { tasks: [task('aa1', 'e1')] } }
+      const next = vi.fn()
+
+      await fetchTaskEntryCounts(req, {}, next)
+
+      expect(next).toHaveBeenCalledWith(error)
+    })
+  })
+
   describe('prepareTasks', () => {
     it('groups matching issues by endpoint, newest first, with only affected endpoints shown', () => {
       const req = {
@@ -48,7 +123,7 @@ describe('datasetTaskList.middleware.js', () => {
           { endpoint: 'newer', endpoint_url: 'https://example.com/newer.csv', resource: 'r3', status: 200, endpoint_entry_date: '2026-02-01' },
           { endpoint: 'broken', endpoint_url: 'https://example.com/broken.csv', status: 403, endpoint_entry_date: '2026-03-01' }
         ],
-        resources: [{ resource: 'r1', entry_count: 10 }, { resource: 'r3', entry_count: 20 }],
+        taskEntryCounts: [{ resource: 'r1', entry_count: 10 }, { resource: 'r3', entry_count: 20 }],
         tasks: {
           tasks: [
             { endpoint: 'older', resource: 'r1', details: { issue_type: 'missing value', field: 'name', count: 1 } },
@@ -73,12 +148,11 @@ describe('datasetTaskList.middleware.js', () => {
         },
         sources: [],
         entities: ['entity1', 'entity2'],
-        entityCount: { count: 2 },
-        resources: [{ entry_count: 10 }],
+        taskEntryCounts: [{ resource: 'r1', entry_count: 2 }],
         tasks: {
           tasks: [
-            { details: { field: 'field1', issue_type: 'issue-type1', count: 1 }, severity },
-            { details: { field: 'field2', issue_type: 'issue-type2', count: 1 }, severity }
+            { resource: 'r1', details: { field: 'field1', issue_type: 'issue-type1', count: 1 }, severity },
+            { resource: 'r1', details: { field: 'field2', issue_type: 'issue-type2', count: 1 }, severity }
           ],
           count: 2
         }
@@ -138,7 +212,7 @@ describe('datasetTaskList.middleware.js', () => {
       expect(next).toHaveBeenCalledTimes(1)
     })
 
-    it('uses resource row count for special issue types', async () => {
+    it('uses the entry count of the task\'s resource when no source matches it', async () => {
       const req = {
         parsedParams: {
           lpa: 'some-lpa',
@@ -146,10 +220,9 @@ describe('datasetTaskList.middleware.js', () => {
         },
         sources: [],
         entities: [],
-        entityCount: { count: 0 },
-        resources: [{ entry_count: 10 }],
+        taskEntryCounts: [{ resource: 'r1', entry_count: 10 }],
         tasks: {
-          tasks: [{ details: { field: 'field1', issue_type: 'reference values are not unique', count: 1 }, severity: 'error' }],
+          tasks: [{ resource: 'r1', details: { field: 'field1', issue_type: 'reference values are not unique', count: 1 }, severity: 'error' }],
           count: 1
         }
       }
@@ -196,7 +269,6 @@ describe('datasetTaskList.middleware.js', () => {
         },
         sources: [],
         entities: ['entity1'],
-        resources: [{ entry_count: 10 }],
         tasks: { tasks: [], count: 0 }
       }
 
@@ -222,9 +294,7 @@ describe('datasetTaskList.middleware.js', () => {
           dataset: 'some-dataset'
         },
         entities: ['entity1'],
-        entityCount: { count: 1 },
         sources: [],
-        resources: [{ entry_count: 10 }],
         tasks: {
           tasks: [{ details: { field: 'field1', issue_type: 'issue-type1', count: 1 }, severity: 'error' }],
           count: 1
@@ -255,7 +325,6 @@ describe('datasetTaskList.middleware.js', () => {
         },
         entities: ['entity1'],
         sources: [],
-        resources: [{ entry_count: 10 }],
         tasks: {
           tasks: [{ details: { field: 'field1', issue_type: '', count: 1 }, severity: 'error' }],
           count: 1
@@ -279,7 +348,6 @@ describe('datasetTaskList.middleware.js', () => {
           dataset: 'some-dataset'
         },
         entities: ['entity1'],
-        resources: [{ entry_count: 10 }],
         sources: [],
         tasks: {
           tasks: [{ details: { issue_type: 'issue-type1', count: 1 }, severity: 'error' }],
@@ -304,7 +372,6 @@ describe('datasetTaskList.middleware.js', () => {
           dataset: 'some-dataset'
         },
         entities: ['entity1'],
-        resources: [{ entry_count: 10 }],
         sources: [],
         tasks: {
           tasks: [{ details: { issue_type: 'issue-type1', count: 1 }, severity: 'error' }],

@@ -20,7 +20,7 @@ import {
   getIssueSpecification
 } from './common.middleware.js'
 import { onlyIf, renderTemplate } from './middleware.builders.js'
-import { scopeTaskResource, issueMatchesEntry } from './taskResource.middleware.js'
+import { fetchTaskResourcePage, isDatasetPage, scopeTaskResource, issueMatchesEntry } from './taskResource.middleware.js'
 import * as v from 'valibot'
 import { escapeHtml } from '../utils/html.js'
 
@@ -105,7 +105,8 @@ export function prepareEntity (req, res, next) {
     return next(new MiddlewareError('No issues for entity', 404))
   }
 
-  const entityData = issueEntities[pageNumber - 1]
+  // endpoint task pages only load the current record
+  const entityData = issueEntities[req.taskSource ? 0 : pageNumber - 1]
   const entityIssues = issues.filter(issue => issueMatchesEntry(issue, entityData))
 
   /** @type {Map<string, SummaryItem>} */
@@ -191,12 +192,13 @@ export default [
   fetchResources,
   onlyIf(req => !!req.params.endpoint, fetchSources),
   scopeTaskResource,
-  ...processEntitiesMiddlewares,
+  fetchTaskResourcePage(1),
+  ...processEntitiesMiddlewares.map(middleware => onlyIf(isDatasetPage, middleware)),
   ...processRelevantIssuesMiddlewares,
   ...processSpecificationMiddlewares,
   getIssueSpecification,
-  filterOutEntitiesWithoutIssues,
-  setRecordCount,
+  onlyIf(isDatasetPage, filterOutEntitiesWithoutIssues),
+  onlyIf(isDatasetPage, setRecordCount),
   show404ifNoIssues,
   getSetDataRange(1),
   show404IfPageNumberNotInRange,

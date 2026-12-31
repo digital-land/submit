@@ -1,7 +1,8 @@
 /* eslint no-import-assign: 0 */
 import { describe, it, expect, vi } from 'vitest'
-import { prepareDatasetOverviewTemplateParams, setNoticesFromSourceKey } from '../../../src/middleware/datasetOverview.middleware.js'
+import { fetchEntityCount, fetchExactEntityCount, prepareDatasetOverviewTemplateParams, setNoticesFromSourceKey } from '../../../src/middleware/datasetOverview.middleware.js'
 import * as utils from '../../../src/utils/utils.js'
+import datasette from '../../../src/services/datasette.js'
 
 vi.mock('../../../src/services/platformApi.js', () => ({
   default: {
@@ -50,6 +51,7 @@ describe('Dataset Overview Middleware', () => {
         taskCount: 3, // 1 issue + 1 endpoint error + 1 failed 'out of bound' expectation
         stats: {
           numberOfRecords: 10,
+          numberOfRecordsIsCapped: false,
           endpoints: [
             { name: 'Endpoint URL 0', endpoint: 'endpoint1', endpoint_url: 'endpoint1', documentation_url: 'doc-url1', error: undefined, lastAccessed: 'LA1', lastUpdated: '2023-01-01', entryDate: '2024-02-01' },
             { name: 'Endpoint URL 1', endpoint: 'endpoint2', endpoint_url: 'endpoint2', documentation_url: 'doc-url2', error: { code: 404, exception: 'exception' }, lastAccessed: 'LA2', lastUpdated: '2023-01-02', entryDate: '2023-01-01' }
@@ -57,6 +59,74 @@ describe('Dataset Overview Middleware', () => {
         },
         notice: undefined
       })
+    })
+
+    it('should add a vector tile URL for geography datasets', () => {
+      const reqWithResults = {
+        ...req,
+        dataset: { ...req.dataset, typology: 'geography' },
+        orgInfo: { name: 'mock-org', entity: 'mock-entity' },
+        entityCount: { entity_count: 10 },
+        sources: [],
+        authority: ''
+      }
+      prepareDatasetOverviewTemplateParams(reqWithResults, res, () => {})
+      expect(reqWithResults.templateParams.showMap).toBe(true)
+      expect(reqWithResults.templateParams.mapTilesUrl).toBe('https://tiles.planning.data.gov.uk/mock-dataset/{z}/{x}/{y}.pbf')
+    })
+
+    it('should flag a record count that hit the platform API cap', () => {
+      const reqWithResults = {
+        ...req,
+        orgInfo: { name: 'mock-org', entity: 'mock-entity' },
+        entityCount: { entity_count: 10000, count_is_capped: true },
+        sources: [],
+        authority: 'authoritative'
+      }
+      prepareDatasetOverviewTemplateParams(reqWithResults, res, () => {})
+      expect(reqWithResults.templateParams.stats.numberOfRecords).toBe(10000)
+      expect(reqWithResults.templateParams.stats.numberOfRecordsIsCapped).toBe(true)
+    })
+  })
+
+  describe('entity counts from datasette', () => {
+    const capped = { entity_count: 10000, count_is_capped: true }
+    const countReq = (authority) => ({ ...req, orgInfo: { entity: 314 }, authority, entityCount: capped })
+
+    it.each([
+      ['authoritative', "AND quality = 'authoritative'"],
+      ['some', "AND quality = 'some'"]
+    ])('should only count %s records', async (authority, filter) => {
+      const runQuery = vi.spyOn(datasette, 'runQuery').mockResolvedValueOnce({ formattedData: [{ entity_count: 5 }] })
+      await fetchEntityCount(countReq(authority), res, vi.fn())
+      expect(runQuery.mock.lastCall[0]).toContain(filter)
+    })
+
+    it('should count every quality when there is no authority', async () => {
+      const runQuery = vi.spyOn(datasette, 'runQuery').mockResolvedValueOnce({ formattedData: [{ entity_count: 5 }] })
+      await fetchEntityCount(countReq(''), res, vi.fn())
+      expect(runQuery.mock.lastCall[0]).not.toContain('quality')
+    })
+
+    it('should replace a capped count with the exact one', async () => {
+      vi.spyOn(datasette, 'runQuery').mockResolvedValueOnce({ formattedData: [{ entity_count: 10688 }] })
+      const countedReq = countReq('authoritative')
+      const next = vi.fn()
+      await fetchExactEntityCount(countedReq, res, next)
+      expect(countedReq.entityCount).toEqual({ entity_count: 10688 })
+      expect(next).toHaveBeenCalledExactlyOnceWith()
+    })
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('datasette down'))],
+      ['has a lower count', () => Promise.resolve({ formattedData: [{ entity_count: 0 }] })]
+    ])('should keep the capped count when datasette %s', async (_, response) => {
+      vi.spyOn(datasette, 'runQuery').mockImplementationOnce(response)
+      const countedReq = countReq('authoritative')
+      const next = vi.fn()
+      await fetchExactEntityCount(countedReq, res, next)
+      expect(countedReq.entityCount).toEqual(capped)
+      expect(next).toHaveBeenCalledExactlyOnceWith()
     })
   })
 

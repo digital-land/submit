@@ -21,10 +21,12 @@ jobs:
   - type: spider
     parameters:
       context: submit
+      maxDuration: 5
 
   - type: activeScan
     parameters:
       context: submit
+      maxScanDurationInMins: 20
     policyDefinition:
       defaultStrength: Low
       defaultThreshold: 'Off'

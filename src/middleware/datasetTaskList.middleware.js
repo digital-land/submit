@@ -14,21 +14,19 @@
  */
 
 import {
-  addEntityCountsToResources,
   expectationFetcher,
   expectations,
   fetchDatasetInfo,
-  fetchEntityCount,
   fetchTasksFromPlatformApi,
   fetchLocalPlanningGroups,
   fetchProvisionsByOrgsAndDatasets,
-  fetchOrgInfo, fetchResources, fetchSources,
+  fetchOrgInfo, fetchSources,
   logPageError,
   noop,
   validateOrgAndDatasetQueryParams,
   prepareAuthority
 } from './common.middleware.js'
-import { fetchOne, renderTemplate } from './middleware.builders.js'
+import { fetchMany, fetchOne, FetchOptions, onlyIf, renderTemplate } from './middleware.builders.js'
 import performanceDbApi from '../services/performanceDbApi.js'
 import { statusToTagClass } from '../filters/filters.js'
 import '../types/datasette.js'
@@ -68,7 +66,32 @@ function getStatusTag (status) {
   }
 }
 
-const SPECIAL_ISSUE_TYPES = ['reference values are not unique']
+/**
+ * Resources the current tasks are on, each once. Only resource hashes (hex) are kept, as they are put
+ * into the query as they are.
+ *
+ * @param {Object} req
+ * @returns {string[]}
+ */
+const taskResources = (req) => [...new Set(currentDatasetTasks(req)
+  .map(task => task.resource)
+  .filter(resource => /^[a-f0-9]+$/.test(resource ?? '')))]
+
+/**
+ * Middleware. Fetches how many entries each resource with a task produced, from the dataset's
+ * `dataset_resource` table, so a task can say when an issue is on every row. Only the resources the
+ * current tasks are on are looked up; with no tasks there is no query.
+ *
+ * Updates req with `taskEntryCounts`: `{ resource, entry_count }[]`
+ */
+export const fetchTaskEntryCounts = onlyIf(
+  req => req.authority !== 'some' && taskResources(req).length > 0,
+  fetchMany({
+    query: ({ req }) => `SELECT resource, entry_count FROM dataset_resource WHERE resource IN (${taskResources(req).map(resource => `'${resource}'`).join(', ')})`,
+    dataset: FetchOptions.fromParams,
+    result: 'taskEntryCounts'
+  })
+)
 
 /**
  * Returns a task message for failed entity out of bounds expectation.
@@ -90,8 +113,7 @@ export function entityOutOfBoundsMessage (dataset, count) {
  * @param {Object} req.parsedParams An object containing the parameters of the request
  * @param {string} req.parsedParams.lpa The LPA (Local Planning Authority) associated with the request.
  * @param {string} req.parsedParams.dataset The name of the dataset associated with the request.
- * @param {Object} req.entityCount total entity count under `count` field
- * @param {Object[]} req.resources: An array of resource objects.
+ * @param {Object[]} [req.taskEntryCounts] `{ resource, entry_count }` rows, from {@link fetchTaskEntryCounts}
  * @param {Object[]} req.sources: An array of source objects.
  * @param {Object} req.entryIssueCounts: An object containing the issue counts for the entries in the dataset.
  * @param {Object} req.entityIssueCounts: An object containing the issue counts for the entities in the dataset.
@@ -107,7 +129,7 @@ export function entityOutOfBoundsMessage (dataset, count) {
  */
 export const prepareTasks = (req, res, next) => {
   const { lpa, dataset } = req.parsedParams
-  const { entityCount, resources, sources, authority } = req
+  const { taskEntryCounts = [], sources, authority } = req
   const { tasks: tasksData = { tasks: [] }, expectationOutOfBounds = [] } = req
 
   // First check, if non authoritative dataset, only one task to show: Provide authoritative data
@@ -122,6 +144,7 @@ export const prepareTasks = (req, res, next) => {
     return next()
   }
 
+  const entryCounts = new Map(taskEntryCounts.map(row => [row.resource, row.entry_count]))
   const endpointTaskLists = [...sources]
     .sort((a, b) => (Date.parse(b.endpoint_entry_date) || 0) - (Date.parse(a.endpoint_entry_date) || 0))
     .map((source, index) => ({
@@ -135,12 +158,7 @@ export const prepareTasks = (req, res, next) => {
     .map(task => {
       const { issue_type: type, field, count } = task.details
       const source = sourceForTask(task, sources)
-      const resource = source && resources.find(resource => resource.resource === source.resource)
-
-      let rowCount = source ? resource?.entry_count : entityCount?.count
-      if (!source && SPECIAL_ISSUE_TYPES.includes(type)) {
-        rowCount = resources.length > 0 ? resources[0].entry_count : 0
-      }
+      const rowCount = entryCounts.get(task.resource)
 
       let title
       try {
@@ -247,12 +265,10 @@ export default [
   fetchProvisionsByOrgsAndDatasets,
   fetchSources,
   fetchDatasetInfo,
-  fetchResources,
   prepareAuthority,
   isFeatureEnabled('expectationOutOfBoundsTask') ? fetchOutOfBoundsExpectations : noop,
-  addEntityCountsToResources,
-  fetchEntityCount,
   fetchTasksFromPlatformApi,
+  fetchTaskEntryCounts,
   prepareTasks,
   prepareDatasetTaskListTemplateParams,
   getDatasetTaskList,
