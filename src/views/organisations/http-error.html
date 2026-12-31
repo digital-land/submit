@@ -89,7 +89,7 @@
             text: "Last successful access"
           },
           value: {
-            text: errorData.latest_200_date | govukDateTime
+            text: (errorData.latest_200_date | govukDateTime) if errorData.latest_200_date else 'No successful access recorded'
           }
         }
       ]
