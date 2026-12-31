@@ -47,7 +47,16 @@ describe(`http-error.html(seed: ${seed})`, () => {
     expect(rows[3].querySelector('.govuk-summary-list__key').textContent).toContain('Last successful access')
     if (params.errorData.latest_200_date) {
       expect(rows[3].querySelector('.govuk-summary-list__value').textContent).toMatch(dateRegex)
+    } else {
+      expect(rows[3].querySelector('.govuk-summary-list__value').textContent).toContain('No successful access recorded')
     }
+  })
+
+  it('says so when there is no successful access', () => {
+    const errorData = { ...params.errorData, latest_200_date: null }
+    const page = nunjucks.render('organisations/http-error.html', { ...params, errorData })
+    expect(page).toContain('No successful access recorded')
+    expect(page).not.toContain('Invalid DateTime')
   })
 
   it('re-submit link points to get-started page', () => {

@@ -10,7 +10,7 @@ const reqTemplate = {
     endpoint: 'foo',
     endpoint_url: 'http://example.com/resource',
     status: null,
-    days_since_200: 2,
+    last_200_date: '2024-12-10',
     exception: 'Connection Error',
     latest_log_entry_date: '2024-09-09',
     resource_start_date: '2024-09-09',
@@ -60,9 +60,24 @@ describe('The middleware', () => {
     expect(res.render).toHaveBeenCalledExactlyOnceWith('organisations/http-error.html', expect.anything())
   })
 
+  it('shows the generic page for an endpoint that has never been collected successfully', () => {
+    const req = { ...structuredClone(reqTemplate), session: {} }
+    Object.assign(req.source, { status: '', last_200_date: null })
+    req.dataset.collection = 'some-collection'
+    const res = { render: vi.fn() }
+    const next = vi.fn()
+
+    prepareDatasetEndpointIssueTemplateParams(req, res, vi.fn())
+    renderDatasetEndpointIssueError(req, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.render).toHaveBeenCalledExactlyOnceWith('organisations/http-error.html', expect.objectContaining({
+      errorData: expect.objectContaining({ latest_200_date: null })
+    }))
+  })
+
   it('prepares template params', ({ expect }) => {
     const req = structuredClone(reqTemplate)
-    req.now = new Date('2024-12-12')
     prepareDatasetEndpointIssueTemplateParams(req, {}, () => {})
 
     expect(req.templateParams).toStrictEqual({

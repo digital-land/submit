@@ -305,7 +305,8 @@ export const OrgEndpointError = v.strictObject({
     // Datasette returns the status as text, and it is empty when there was no HTTP response.
     http_status: v.nullish(v.union([v.string(), v.number()])),
     latest_log_entry_date: DateString,
-    latest_200_date: v.optional(DateString)
+    // Null when the endpoint has never been collected successfully.
+    latest_200_date: v.nullish(DateString)
   })
 })
 

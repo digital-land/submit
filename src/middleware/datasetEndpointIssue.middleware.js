@@ -23,11 +23,13 @@ const fetchSourceByEndpoint = fetchOne({
             rhe.status,
             rhe.exception,
             rhe.latest_log_entry_date,
-            rle.days_since_200
+            (
+              SELECT date(MAX(latest_log_entry_date))
+              FROM reporting_historic_endpoints
+              WHERE endpoint = rhe.endpoint AND status = '200'
+            ) AS last_200_date
         FROM
             reporting_historic_endpoints rhe
-            LEFT JOIN reporting_latest_endpoints rle 
-                ON rhe.endpoint = rle.endpoint
         WHERE 
             rhe.endpoint = '${params.endpoint}'
         ORDER BY
@@ -39,21 +41,12 @@ const fetchSourceByEndpoint = fetchOne({
 
 /**
  *
- * @param { { orgInfo: OrgInfo, dataset: DatasetInfo, source: Source, now: Date }} req
+ * @param { { orgInfo: OrgInfo, dataset: DatasetInfo, source: Source }} req
  * @param res
  * @param next
  */
 export const prepareDatasetEndpointIssueTemplateParams = (req, res, next) => {
-  const { orgInfo: organisation, dataset, source, now } = req
-
-  /** @type {number|null} */
-  const daysSince200 = source.days_since_200
-  /** @type {String|null} */
-  let last200Datetime = null
-  if (Number.isSafeInteger(daysSince200) && daysSince200 >= 0) {
-    const last200Date = new Date((now || new Date()).getTime() - daysSince200 * 24 * 60 * 60 * 1000)
-    last200Datetime = last200Date.toISOString().split('T')[0]
-  }
+  const { orgInfo: organisation, dataset, source } = req
 
   req.templateParams = {
     organisation,
@@ -62,7 +55,7 @@ export const prepareDatasetEndpointIssueTemplateParams = (req, res, next) => {
       endpoint_url: source.endpoint_url,
       http_status: source.status,
       latest_log_entry_date: source.latest_log_entry_date,
-      latest_200_date: last200Datetime
+      latest_200_date: source.last_200_date
     }
   }
 
