@@ -75,6 +75,24 @@ const validateEndpointQueryParam = validateQueryParams({
   })
 })
 
+/**
+ * Middleware. Chooses which page an endpoint error task shows, based on the endpoint's latest status:
+ * - 403: "We cannot access your endpoint URL", shared with Check, which offers our IP addresses
+ * - anything else: the generic "Error accessing endpoint URL" page
+ */
+export const renderDatasetEndpointIssueError = (req, res, next) => {
+  const accessBlocked = String(req.source.status) === '403'
+  if (!accessBlocked) return getDatasetTaskListError(req, res, next)
+
+  const { organisation: organisationId, name: organisationName } = req.orgInfo
+  req.session.ipInformation = { organisationId, organisationName }
+  // The page depends on the session and on whether the user is signed in.
+  res.set('Cache-Control', 'no-store')
+  res.render('check/error-redirect.html', {
+    err: { errorDetail: { errCode: '403' }, organisationId, organisationName }
+  })
+}
+
 export default [
   validateOrgAndDatasetQueryParams,
   validateEndpointQueryParam,
@@ -82,5 +100,5 @@ export default [
   fetchDatasetInfo,
   fetchSourceByEndpoint,
   prepareDatasetEndpointIssueTemplateParams,
-  getDatasetTaskListError
+  renderDatasetEndpointIssueError
 ]

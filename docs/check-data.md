@@ -242,9 +242,13 @@ includes both critical and error tasks.
 
 ### IP information after a 403
 
-`routes/ipInformation.js` provides standalone email and confirmation pages, with
-403 context in `session.ipInformation`. GET shows a fresh form; failed POST keeps
-entered values only in the rendered response. Only `gov.uk` emails are accepted.
+The 403 page is shown in Check and from the dashboard's endpoint error task, with
+403 context in `session.ipInformation`. Signed-in users go straight to
+`/check/ip-address-information/send` (`routes/ipInformation.js`), which emails their
+verified Internal Access address, regardless of domain, and redirects to the
+confirmation page. Signed-out dashboard users sign in first, through
+`/auth/login?returnTo=`, which skips the sign-in introduction page. If sending
+fails, a page offers a retry.
 
 Set `GOVUK_NOTIFY_API_KEY` for the **Check and Provide** Notify service and
 `email.templates.IpInformationTemplateId` to a template with no required

@@ -1,0 +1,17 @@
+{% extends "layouts/main.html" %}
+{% from 'govuk/components/button/macro.njk' import govukButton %}
+{% set pageName = 'We could not send the information' %}
+{% block content %}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    <h1 class="govuk-heading-l">{{ pageName }}</h1>
+    <p class="govuk-body">There was a problem sending the Planning Data platform IP addresses. Try again in a few minutes.</p>
+    {{ govukButton({ text: 'Try again', href: retryUrl }) }}
+    {% if options.orgId and options.lpa %}
+      <p class="govuk-body"><a class="govuk-link" href="/organisations/{{ options.orgId | urlencode }}">Return to {{ options.lpa }} overview</a></p>
+    {% else %}
+      <p class="govuk-body"><a class="govuk-link" href="/">Return to home</a></p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

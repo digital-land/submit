@@ -1,5 +1,5 @@
-import { describe, it } from 'vitest'
-import { prepareDatasetEndpointIssueTemplateParams } from '../../../src/middleware/datasetEndpointIssue.middleware.js'
+import { describe, expect, it, vi } from 'vitest'
+import { prepareDatasetEndpointIssueTemplateParams, renderDatasetEndpointIssueError } from '../../../src/middleware/datasetEndpointIssue.middleware.js'
 import '../../../src/types/datasette.js'
 
 /** @type {{orgInfo: Types.OrgInfo, dataset: Types.DatasetInfo, source: Types.Source}} */
@@ -19,6 +19,47 @@ const reqTemplate = {
 }
 
 describe('The middleware', () => {
+  it.each([403, '403'])('renders the dedicated 403 page for status %j', (status) => {
+    const req = {
+      ...structuredClone(reqTemplate),
+      source: { ...reqTemplate.source, status },
+      session: {}
+    }
+    const res = { render: vi.fn(), set: vi.fn() }
+    const next = vi.fn()
+
+    renderDatasetEndpointIssueError(req, res, next)
+
+    expect(res.render).toHaveBeenCalledWith('check/error-redirect.html', {
+      err: {
+        errorDetail: { errCode: '403' },
+        organisationId: 'ORG',
+        organisationName: 'Example Organisation'
+      }
+    })
+    expect(req.session.ipInformation).toEqual({
+      organisationId: 'ORG',
+      organisationName: 'Example Organisation'
+    })
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it.each([404, '500', '', null])('keeps the generic page for status %j', (status) => {
+    const req = { ...structuredClone(reqTemplate), session: {} }
+    req.source.status = status
+    req.dataset.collection = 'some-collection'
+    const res = { render: vi.fn(), set: vi.fn() }
+    const next = vi.fn()
+
+    prepareDatasetEndpointIssueTemplateParams(req, res, vi.fn())
+    renderDatasetEndpointIssueError(req, res, next)
+
+    expect(req.session.ipInformation).toBeUndefined()
+    expect(next).not.toHaveBeenCalled()
+    expect(res.render).toHaveBeenCalledExactlyOnceWith('organisations/http-error.html', expect.anything())
+  })
+
   it('prepares template params', ({ expect }) => {
     const req = structuredClone(reqTemplate)
     req.now = new Date('2024-12-12')

@@ -302,7 +302,8 @@ export const OrgEndpointError = v.strictObject({
   dataset: DatasetNameField,
   errorData: v.strictObject({
     endpoint_url: Url,
-    http_status: v.optional(Integer),
+    // Datasette returns the status as text, and it is empty when there was no HTTP response.
+    http_status: v.nullish(v.union([v.string(), v.number()])),
     latest_log_entry_date: DateString,
     latest_200_date: v.optional(DateString)
   })
