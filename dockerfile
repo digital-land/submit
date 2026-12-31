@@ -43,6 +43,7 @@ COPY --from=build --chown=node:node /app/src src
 COPY --from=build --chown=node:node /app/public public
 COPY --from=build --chown=node:node /app/index.js .
 COPY --from=build --chown=node:node /app/package.json .
+COPY --from=build --chown=node:node /app/robots.txt .
 
 ARG GIT_COMMIT
 ENV GIT_COMMIT=$GIT_COMMIT
